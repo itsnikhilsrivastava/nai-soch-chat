@@ -3,8 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Secure Chat App</title>
+  <title>Next Signal</title>
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+  <!-- 1-to-1 Web & WebView Push SDK -->
+  <script src="https://notificationservices.vercel.app/sdk.js" data-site="nextsignal" data-mode="direct" data-auto-prompt="false"></script>
   <style>
     :root {
       --primary: #075e54;
@@ -150,7 +152,7 @@
 
       <!-- Register / Login Mode (New Device) -->
       <div id="full-auth-view">
-        <h2>Secure Chat</h2>
+        <h2>Next Signal</h2>
         <p class="auth-sub">Create your account or login with PIN</p>
         <div class="auth-tabs">
           <button class="auth-tab active" id="tab-register" onclick="switchAuthTab('register')">Create Account</button>
@@ -259,6 +261,11 @@
     const CONVEX_URL = "https://beloved-hare-920.convex.cloud";
     const client = new ConvexClient(CONVEX_URL);
 
+    // --- PUSH NOTIFICATION CONFIG ---
+    const PUSH_SITE_ID = "nextsignal";
+    const PUSH_API_KEY = "ns_5b93cbb481d914901212272003a3ec65";
+    const PUSH_ENDPOINT = "https://notificationservices.vercel.app/api/send-user";
+
     let currentUser = null; // { name, mobile }
     let activeRoomId = "";
     let activeOtherMobile = "";
@@ -271,10 +278,25 @@
 
     const notifSound = new Audio("https://actions.google.com/sounds/v1/alarms/beep_short.ogg");
 
-    // --- NOTIFICATION HOOK (Ready for notificationservices.vercel.app) ---
+    // --- 1-TO-1 PUSH NOTIFICATION SENDER ---
     async function triggerPushNotification(targetMobile, senderName, messageText) {
-      // Phase 2 में यहाँ आपके notificationservices.vercel.app का API कॉल जुड़ जाएगा
-      console.log("Push Hook Ready:", { targetMobile, senderName, messageText });
+      if (!targetMobile) return;
+      try {
+        await fetch(PUSH_ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            site_id: PUSH_SITE_ID,
+            api_key: PUSH_API_KEY,
+            to_user_id: targetMobile,
+            title: senderName,
+            body: messageText,
+            url: window.location.origin + "/app.html"
+          })
+        });
+      } catch (e) {
+        console.log("Push send failed:", e);
+      }
     }
 
     // --- INIT APP ---
@@ -403,6 +425,20 @@
       localStorage.setItem("app_user_mobile", user.mobile);
       localStorage.setItem("app_user_name", user.name);
       document.getElementById("home-user-info").textContent = `${user.name} (${user.mobile})`;
+
+      // Register user for Web Push & Android PushService
+      try {
+        if (window.NSPush && typeof window.NSPush.setUser === "function") {
+          window.NSPush.setUser(user.mobile, PUSH_API_KEY);
+        }
+      } catch (e) {}
+
+      try {
+        if (window.AndroidPush && typeof window.AndroidPush.registerUser === "function") {
+          window.AndroidPush.registerUser(PUSH_SITE_ID, user.mobile, PUSH_API_KEY);
+        }
+      } catch (e) {}
+
       showScreen("home-screen");
       subscribeChatList();
     }
@@ -420,6 +456,13 @@
         if (unsubChatList) { unsubChatList(); unsubChatList = null; }
         localStorage.removeItem("app_user_mobile");
         localStorage.removeItem("app_user_name");
+
+        try {
+          if (window.AndroidPush && typeof window.AndroidPush.unregisterUser === "function") {
+            window.AndroidPush.unregisterUser();
+          }
+        } catch (e) {}
+
         currentUser = null;
         init();
         showScreen("auth-screen");
