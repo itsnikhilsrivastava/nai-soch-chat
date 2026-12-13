@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Secure Chat App</title>
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+  <style>
+    :root {
+      --primary: #075e54;
+      --secondary: #128c7e;
+      --accent: #25d366;
+      --bg: #efeae2;
+      --msg-me: #dcf8c6;
+      --msg-other: #ffffff;
+      --muted: #667781;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      margin: 0;
+      padding: 0;
+      background-color: #f0f2f5;
+      height: 100dvh;
+      width: 100vw;
+      position: fixed;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Screens */
+    .screen { display: none; width: 100%; height: 100%; flex-direction: column; position: absolute; top: 0; left: 0; }
+    .screen.active { display: flex; }
+
+    /* Auth / PIN Lock Screen */
+    #auth-screen { background: linear-gradient(160deg, var(--primary) 0%, var(--secondary) 100%); justify-content: center; align-items: center; padding: 20px; z-index: 100; }
+    .auth-card { background: white; width: 100%; max-width: 360px; border-radius: 16px; padding: 26px 22px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); text-align: center; }
+    .auth-logo { width: 64px; height: 64px; background: var(--primary); color: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 28px; margin: 0 auto 12px; }
+    .auth-card h2 { margin: 0 0 6px; color: var(--primary); font-size: 22px; }
+    .auth-sub { margin: 0 0 18px; color: #666; font-size: 13px; }
+
+    .auth-tabs { display: flex; background: #f0f2f5; border-radius: 10px; padding: 4px; margin-bottom: 18px; }
+    .auth-tab { flex: 1; padding: 9px; border: none; background: transparent; border-radius: 8px; font-weight: 600; color: #555; cursor: pointer; font-size: 14px; }
+    .auth-tab.active { background: white; color: var(--primary); box-shadow: 0 2px 5px rgba(0,0,0,0.08); }
+
+    .input-field { width: 100%; padding: 12px 14px; margin-bottom: 12px; border: 1.5px solid #d9d9d9; border-radius: 10px; font-size: 15px; outline: none; transition: border-color 0.2s; }
+    .input-field:focus { border-color: var(--secondary); }
+    .pin-input { text-align: center; letter-spacing: 8px; font-size: 22px; font-weight: bold; }
+
+    .primary-btn { width: 100%; padding: 13px; background: var(--secondary); color: white; border: none; border-radius: 10px; font-size: 16px; font-weight: bold; cursor: pointer; margin-top: 4px; }
+    .primary-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .link-btn { background: none; border: none; color: var(--secondary); font-size: 13px; font-weight: 600; margin-top: 14px; cursor: pointer; text-decoration: underline; }
+    .auth-error { color: #d32f2f; font-size: 13px; margin-bottom: 10px; min-height: 18px; font-weight: 500; }
+
+    /* Home Screen (Chat List) */
+    #home-screen { background: white; }
+    .header { background: var(--primary); color: white; padding: 12px 15px; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 2px 4px rgba(0,0,0,0.15); z-index: 10; }
+    .header-left { display: flex; align-items: center; gap: 10px; }
+    .header-title { font-size: 18px; font-weight: bold; display: block; }
+    .header-sub { font-size: 12px; opacity: 0.85; display: block; }
+    .header-actions { display: flex; gap: 6px; }
+    .hdr-btn { background: rgba(255,255,255,0.15); color: white; border: none; width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 16px; }
+
+    .pinned-support { display: flex; align-items: center; padding: 12px 15px; background: #e8f5e9; border-bottom: 1px solid #d7ead9; cursor: pointer; }
+    .chat-list { flex: 1; overflow-y: auto; background: white; }
+    .chat-item { display: flex; align-items: center; padding: 13px 15px; border-bottom: 1px solid #f0f0f0; cursor: pointer; }
+    .chat-item:active { background: #f5f5f5; }
+    .avatar { width: 46px; height: 46px; border-radius: 50%; background: var(--secondary); color: white; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 18px; margin-right: 13px; flex-shrink: 0; text-transform: uppercase; }
+    .chat-info { flex: 1; min-width: 0; }
+    .chat-row-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+    .chat-name { font-weight: 600; font-size: 15px; color: #111; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .chat-time { font-size: 11px; color: #888; flex-shrink: 0; margin-left: 8px; }
+    .chat-row-bottom { display: flex; justify-content: space-between; align-items: center; }
+    .chat-preview { font-size: 13px; color: #666; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .unread-badge { background: var(--accent); color: white; font-size: 11px; font-weight: bold; min-width: 20px; height: 20px; border-radius: 10px; display: flex; align-items: center; justify-content: center; padding: 0 6px; margin-left: 8px; }
+
+    .fab { position: absolute; bottom: 22px; right: 20px; width: 58px; height: 58px; border-radius: 50%; background: var(--accent); color: white; border: none; font-size: 24px; box-shadow: 0 4px 12px rgba(0,0,0,0.25); display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 20; }
+
+    /* Chat Screen */
+    #chat-screen { background: var(--bg); }
+    .chat-avatar-sm { width: 38px; height: 38px; border-radius: 50%; background: rgba(255,255,255,0.2); color: white; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 16px; text-transform: uppercase; }
+    .status-line { font-size: 12px; display: flex; align-items: center; gap: 5px; opacity: 0.9; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #9e9e9e; }
+
+    .chat-container { flex: 1; padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; background-image: url('https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e7-911d-60d70fcded21.png'); background-repeat: repeat; scroll-behavior: smooth; }
+    .message { max-width: 84%; padding: 8px 11px; border-radius: 9px; box-shadow: 0 1px 1px rgba(0,0,0,0.1); word-wrap: break-word; }
+    .msg-me { background: var(--msg-me); align-self: flex-end; border-top-right-radius: 0; }
+    .msg-other { background: var(--msg-other); align-self: flex-start; border-top-left-radius: 0; }
+    .msg-system { align-self: center; background: #e1f5fe; color: #0277bd; font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 12px; text-align: center; max-width: 90%; }
+    .sender-name { font-size: 11px; font-weight: bold; color: var(--primary); margin-bottom: 3px; display: block; }
+    .msg-text { font-size: 15px; line-height: 1.4; color: #111; display: block; }
+    .chat-link { color: #027eb5; text-decoration: underline; word-break: break-all; }
+    .msg-media { max-width: 100%; max-height: 240px; border-radius: 6px; margin: 4px 0; display: block; cursor: pointer; object-fit: cover; }
+    .msg-footer { display: flex; justify-content: flex-end; align-items: center; margin-top: 3px; gap: 6px; }
+    .timestamp { font-size: 10px; color: var(--muted); }
+    .ticks { font-size: 11px; color: #999; }
+    .ticks.read { color: #34B7F1; }
+    .copy-btn { background: none; border: none; color: var(--muted); cursor: pointer; padding: 0; font-size: 12px; opacity: 0.65; }
+
+    .typing-indicator { font-size: 12px; color: var(--secondary); font-style: italic; padding: 4px 15px; display: none; background: var(--bg); font-weight: 600; }
+
+    .input-area { display: flex; padding: 8px 10px; background: #f0f0f0; align-items: center; gap: 8px; }
+    .input-wrapper { flex: 1; display: flex; align-items: center; background: white; border-radius: 24px; padding: 0 14px; }
+    .input-wrapper textarea { flex: 1; padding: 11px 0; border: none; outline: none; font-size: 15px; background: transparent; resize: none; max-height: 95px; font-family: inherit; }
+    .icon-btn { background: none; border: none; color: var(--muted); font-size: 20px; padding: 8px; cursor: pointer; }
+    .send-btn { background: var(--secondary); color: white; width: 44px; height: 44px; border-radius: 50%; display: flex; justify-content: center; align-items: center; border: none; cursor: pointer; font-size: 17px; flex-shrink: 0; }
+
+    /* Modals */
+    .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 500; justify-content: center; align-items: center; padding: 20px; }
+    .modal-box { background: white; width: 100%; max-width: 340px; border-radius: 14px; padding: 20px; }
+    .modal-box h3 { margin: 0 0 12px; color: var(--primary); }
+    .modal-actions { display: flex; gap: 10px; margin-top: 10px; }
+    .modal-actions button { flex: 1; padding: 11px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; }
+    .btn-cancel { background: #e0e0e0; color: #333; }
+    .btn-ok { background: var(--secondary); color: white; }
+
+    #image-modal { display: none; position: fixed; z-index: 3000; inset: 0; background: rgba(0,0,0,0.92); justify-content: center; align-items: center; }
+    #modal-img { max-width: 95%; max-height: 82%; border-radius: 8px; }
+    .close-img { position: absolute; top: 18px; right: 24px; color: white; font-size: 36px; cursor: pointer; }
+
+    .toast { display: none; position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: #333; color: white; padding: 10px 18px; border-radius: 20px; font-size: 13px; z-index: 4000; }
+  </style>
+</head>
+<body>
+
+  <div id="toast" class="toast"></div>
+
+  <!-- Full Screen Image Preview -->
+  <div id="image-modal" onclick="closeImageModal()">
+    <span class="close-img">&times;</span>
+    <img id="modal-img" src="">
+  </div>
+
+  <!-- 1. AUTH & PIN LOCK SCREEN -->
+  <div id="auth-screen" class="screen active">
+    <div class="auth-card">
+      <div class="auth-logo"><i class="fas fa-comments"></i></div>
+
+      <!-- Quick PIN Lock Mode (Returning User) -->
+      <div id="pin-lock-view" style="display: none;">
+        <h2 id="lock-user-name">Welcome Back</h2>
+        <p class="auth-sub" id="lock-user-mobile">+91 XXXXXXXXXX</p>
+        <div class="auth-error" id="lock-error"></div>
+        <input type="password" id="unlock-pin" class="input-field pin-input" inputmode="numeric" maxlength="6" placeholder="••••" onkeypress="if(event.key==='Enter') unlockWithPin()">
+        <button class="primary-btn" id="unlock-btn" onclick="unlockWithPin()">Unlock Chat</button>
+        <button class="link-btn" onclick="switchToFullAuth()">Switch Account / Register New</button>
+      </div>
+
+      <!-- Register / Login Mode (New Device) -->
+      <div id="full-auth-view">
+        <h2>Secure Chat</h2>
+        <p class="auth-sub">Create your account or login with PIN</p>
+        <div class="auth-tabs">
+          <button class="auth-tab active" id="tab-register" onclick="switchAuthTab('register')">Create Account</button>
+          <button class="auth-tab" id="tab-login" onclick="switchAuthTab('login')">Login</button>
+        </div>
+
+        <div class="auth-error" id="auth-error"></div>
+
+        <!-- Register Form -->
+        <div id="register-form">
+          <input type="text" id="reg-name" class="input-field" placeholder="Your Name">
+          <input type="tel" id="reg-mobile" class="input-field" inputmode="numeric" maxlength="12" placeholder="Mobile Number (10 digits)">
+          <input type="password" id="reg-pin" class="input-field pin-input" inputmode="numeric" maxlength="6" placeholder="Set PIN">
+          <button class="primary-btn" id="reg-btn" onclick="handleRegister()">Create Account</button>
+        </div>
+
+        <!-- Login Form -->
+        <div id="login-form" style="display: none;">
+          <input type="tel" id="login-mobile" class="input-field" inputmode="numeric" maxlength="12" placeholder="Mobile Number">
+          <input type="password" id="login-pin" class="input-field pin-input" inputmode="numeric" maxlength="6" placeholder="Enter PIN" onkeypress="if(event.key==='Enter') handleLogin()">
+          <button class="primary-btn" id="login-btn" onclick="handleLogin()">Login</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. HOME SCREEN (CHATS LIST) -->
+  <div id="home-screen" class="screen">
+    <div class="header">
+      <div class="header-left">
+        <div>
+          <span class="header-title">Chats</span>
+          <span class="header-sub" id="home-user-info">User</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button class="hdr-btn" onclick="lockApp()" title="Lock with PIN"><i class="fas fa-lock"></i></button>
+        <button class="hdr-btn" onclick="logoutAccount()" title="Switch Account"><i class="fas fa-sign-out-alt"></i></button>
+      </div>
+    </div>
+
+    <!-- Pinned Admin Support Chat -->
+    <div class="pinned-support" onclick="startChatWithAdmin()">
+      <div class="avatar" style="background: var(--primary);"><i class="fas fa-headset"></i></div>
+      <div class="chat-info">
+        <div class="chat-name" style="color: var(--primary);">Admin Support</div>
+        <div class="chat-preview">Tap to message Admin directly</div>
+      </div>
+      <i class="fas fa-chevron-right" style="color: var(--primary);"></i>
+    </div>
+
+    <!-- User's Real-time Chat List -->
+    <div class="chat-list" id="user-chat-list">
+      <p style="text-align:center; color:#999; margin-top: 30px; font-size: 14px;">Loading your chats...</p>
+    </div>
+
+    <!-- New Chat FAB -->
+    <button class="fab" onclick="openNewChatModal()" title="New Chat"><i class="fas fa-comment-medical"></i></button>
+  </div>
+
+  <!-- 3. ACTIVE CHAT SCREEN -->
+  <div id="chat-screen" class="screen">
+    <div class="header">
+      <div class="header-left">
+        <button class="hdr-btn" onclick="goBackHome()" style="background:none; width:32px;"><i class="fas fa-arrow-left"></i></button>
+        <div class="chat-avatar-sm" id="active-chat-avatar">U</div>
+        <div>
+          <span class="header-title" id="active-chat-title" style="font-size:16px;">Chat</span>
+          <span class="status-line">
+            <span class="status-dot" id="status-dot"></span>
+            <span id="status-text">Offline</span>
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <div class="chat-container" id="chat-box"></div>
+    <div id="typing-indicator" class="typing-indicator">Someone is typing...</div>
+
+    <div class="input-area">
+      <input type="file" id="file-input" accept="image/*,video/*" style="display: none;">
+      <button class="icon-btn" id="camera-btn" title="Send Photo/Video"><i class="fas fa-camera"></i></button>
+      <div class="input-wrapper">
+        <textarea id="message-input" rows="1" placeholder="Type a message..." oninput="handleTyping(this)" onkeypress="handleSendKey(event)"></textarea>
+      </div>
+      <button class="send-btn" id="send-btn" onclick="sendChatMessage()"><i class="fas fa-paper-plane"></i></button>
+    </div>
+  </div>
+
+  <!-- New Chat Modal -->
+  <div id="new-chat-modal" class="modal-overlay">
+    <div class="modal-box">
+      <h3>Start New Chat</h3>
+      <p style="font-size:13px; color:#666; margin:0 0 12px;">Enter the registered mobile number of the person you want to chat with:</p>
+      <input type="tel" id="target-mobile-input" class="input-field" inputmode="numeric" maxlength="12" placeholder="Mobile Number">
+      <div class="auth-error" id="new-chat-error"></div>
+      <div class="modal-actions">
+        <button class="btn-cancel" onclick="closeNewChatModal()">Cancel</button>
+        <button class="btn-ok" onclick="startChatByMobile()">Start Chat</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { ConvexClient } from "https://esm.sh/convex/browser";
+    const CONVEX_URL = "https://beloved-hare-920.convex.cloud";
+    const client = new ConvexClient(CONVEX_URL);
+
+    let currentUser = null; // { name, mobile }
+    let activeRoomId = "";
+    let activeOtherMobile = "";
+    let unsubChatList = null;
+    let unsubMessages = null;
+    let unsubPresence = null;
+    let heartbeatTimer = null;
+    let typingTimeout = null;
+    let lastMessageCount = 0;
+
+    const notifSound = new Audio("https://actions.google.com/sounds/v1/alarms/beep_short.ogg");
+
+    // --- NOTIFICATION HOOK (Ready for notificationservices.vercel.app) ---
+    async function triggerPushNotification(targetMobile, senderName, messageText) {
+      // Phase 2 में यहाँ आपके notificationservices.vercel.app का API कॉल जुड़ जाएगा
+      console.log("Push Hook Ready:", { targetMobile, senderName, messageText });
+    }
+
+    // --- INIT APP ---
+    function init() {
+      const savedMobile = localStorage.getItem("app_user_mobile");
+      const savedName = localStorage.getItem("app_user_name");
+
+      if (savedMobile) {
+        document.getElementById("pin-lock-view").style.display = "block";
+        document.getElementById("full-auth-view").style.display = "none";
+        document.getElementById("lock-user-name").textContent = savedName || "Welcome Back";
+        document.getElementById("lock-user-mobile").textContent = savedMobile;
+      } else {
+        document.getElementById("pin-lock-view").style.display = "none";
+        document.getElementById("full-auth-view").style.display = "block";
+      }
+    }
+
+    // --- AUTH LOGIC ---
+    window.switchAuthTab = (tab) => {
+      document.getElementById("auth-error").textContent = "";
+      document.getElementById("tab-register").classList.toggle("active", tab === "register");
+      document.getElementById("tab-login").classList.toggle("active", tab === "login");
+      document.getElementById("register-form").style.display = tab === "register" ? "block" : "none";
+      document.getElementById("login-form").style.display = tab === "login" ? "block" : "none";
+    };
+
+    window.switchToFullAuth = () => {
+      document.getElementById("pin-lock-view").style.display = "none";
+      document.getElementById("full-auth-view").style.display = "block";
+      document.getElementById("lock-error").textContent = "";
+      document.getElementById("unlock-pin").value = "";
+    };
+
+    window.handleRegister = async () => {
+      const name = document.getElementById("reg-name").value.trim();
+      const mobile = document.getElementById("reg-mobile").value.trim();
+      const pin = document.getElementById("reg-pin").value.trim();
+      const errEl = document.getElementById("auth-error");
+      const btn = document.getElementById("reg-btn");
+
+      errEl.textContent = "";
+      if (!name || !mobile || !pin) {
+        errEl.textContent = "Please fill all fields.";
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "Creating...";
+      try {
+        const res = await client.mutation("messages:registerUser", { name, mobile, pin });
+        if (res.success) {
+          completeLogin(res.user);
+        } else {
+          errEl.textContent = res.error;
+        }
+      } catch (e) {
+        errEl.textContent = "Connection error. Please try again.";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Create Account";
+      }
+    };
+
+    window.handleLogin = async () => {
+      const mobile = document.getElementById("login-mobile").value.trim();
+      const pin = document.getElementById("login-pin").value.trim();
+      const errEl = document.getElementById("auth-error");
+      const btn = document.getElementById("login-btn");
+
+      errEl.textContent = "";
+      if (!mobile || !pin) {
+        errEl.textContent = "Enter mobile number and PIN.";
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "Verifying...";
+      try {
+        const res = await client.mutation("messages:loginUser", { mobile, pin });
+        if (res.success) {
+          completeLogin(res.user);
+        } else {
+          errEl.textContent = res.error;
+        }
+      } catch (e) {
+        errEl.textContent = "Connection error. Please try again.";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Login";
+      }
+    };
+
+    window.unlockWithPin = async () => {
+      const mobile = localStorage.getItem("app_user_mobile");
+      const pin = document.getElementById("unlock-pin").value.trim();
+      const errEl = document.getElementById("lock-error");
+      const btn = document.getElementById("unlock-btn");
+
+      errEl.textContent = "";
+      if (!pin) {
+        errEl.textContent = "Please enter your PIN.";
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "Unlocking...";
+      try {
+        const res = await client.mutation("messages:loginUser", { mobile, pin });
+        if (res.success) {
+          document.getElementById("unlock-pin").value = "";
+          completeLogin(res.user);
+        } else {
+          errEl.textContent = res.error;
+        }
+      } catch (e) {
+        errEl.textContent = "Connection error.";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Unlock Chat";
+      }
+    };
+
+    function completeLogin(user) {
+      currentUser = user;
+      localStorage.setItem("app_user_mobile", user.mobile);
+      localStorage.setItem("app_user_name", user.name);
+      document.getElementById("home-user-info").textContent = `${user.name} (${user.mobile})`;
+      showScreen("home-screen");
+      subscribeChatList();
+    }
+
+    window.lockApp = () => {
+      cleanupActiveChat();
+      if (unsubChatList) { unsubChatList(); unsubChatList = null; }
+      init();
+      showScreen("auth-screen");
+    };
+
+    window.logoutAccount = () => {
+      if (confirm("Remove saved account from this device?")) {
+        cleanupActiveChat();
+        if (unsubChatList) { unsubChatList(); unsubChatList = null; }
+        localStorage.removeItem("app_user_mobile");
+        localStorage.removeItem("app_user_name");
+        currentUser = null;
+        init();
+        showScreen("auth-screen");
+      }
+    };
+
+    function showScreen(screenId) {
+      document.querySelectorAll(".screen").forEach((s) => s.classList.remove("active"));
+      document.getElementById(screenId).classList.add("active");
+    }
+
+    // --- CHAT LIST ---
+    function subscribeChatList() {
+      if (unsubChatList) unsubChatList();
+      unsubChatList = client.onUpdate(
+        "messages:getUserChats",
+        { mobile: currentUser.mobile, name: currentUser.name },
+        (chats) => {
+          const listEl = document.getElementById("user-chat-list");
+          if (!chats || chats.length === 0) {
+            listEl.innerHTML = `<p style="text-align:center; color:#888; margin-top:40px; font-size:14px;">No chats yet.<br>Tap the green button below to start a new chat.</p>`;
+            return;
+          }
+
+          listEl.innerHTML = chats.map((c) => {
+            const safeTitle = escapeHtml(c.displayName);
+            const avatarContent = c.otherMobile === "ADMIN" ? '<i class="fas fa-headset"></i>' : safeTitle.charAt(0);
+            const badge = c.unreadCount > 0 ? `<span class="unread-badge">${c.unreadCount}</span>` : "";
+            return `
+              <div class="chat-item" onclick="openChatRoom('${c.roomId}', '${safeTitle.replace(/'/g, "\\'")}', '${c.otherMobile}')">
+                <div class="avatar">${avatarContent}</div>
+                <div class="chat-info">
+                  <div class="chat-row-top">
+                    <span class="chat-name">${safeTitle}</span>
+                    <span class="chat-time">${formatTime(c.timestamp)}</span>
+                  </div>
+                  <div class="chat-row-bottom">
+                    <span class="chat-preview">${escapeHtml(c.lastMessage)}</span>
+                    ${badge}
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join("");
+        }
+      );
+    }
+
+    // --- NEW CHAT ---
+    window.openNewChatModal = () => {
+      document.getElementById("target-mobile-input").value = "";
+      document.getElementById("new-chat-error").textContent = "";
+      document.getElementById("new-chat-modal").style.display = "flex";
+    };
+
+    window.closeNewChatModal = () => {
+      document.getElementById("new-chat-modal").style.display = "none";
+    };
+
+    window.startChatWithAdmin = async () => {
+      const res = await client.mutation("messages:startDirectChat", {
+        myMobile: currentUser.mobile,
+        targetMobile: "ADMIN",
+      });
+      if (res.success) {
+        openChatRoom(res.roomId, "Admin Support", "ADMIN");
+      }
+    };
+
+    window.startChatByMobile = async () => {
+      const target = document.getElementById("target-mobile-input").value.trim();
+      const errEl = document.getElementById("new-chat-error");
+      errEl.textContent = "";
+
+      if (!target) {
+        errEl.textContent = "Please enter a mobile number.";
+        return;
+      }
+
+      const res = await client.mutation("messages:startDirectChat", {
+        myMobile: currentUser.mobile,
+        targetMobile: target,
+      });
+
+      if (res.success) {
+        closeNewChatModal();
+        openChatRoom(res.roomId, res.chatTitle, target);
+      } else {
+        errEl.textContent = res.error;
+      }
+    };
+
+    // --- ACTIVE CHAT VIEW ---
+    window.openChatRoom = (roomId, title, otherMobile) => {
+      cleanupActiveChat();
+      activeRoomId = roomId;
+      activeOtherMobile = otherMobile;
+      lastMessageCount = 0;
+
+      document.getElementById("active-chat-title").textContent = title;
+      document.getElementById("active-chat-avatar").innerHTML =
+        otherMobile === "ADMIN" ? '<i class="fas fa-headset"></i>' : title.charAt(0).toUpperCase();
+      document.getElementById("chat-box").innerHTML = "";
+      document.getElementById("typing-indicator").style.display = "none";
+      showScreen("chat-screen");
+
+      // Subscribe Messages
+      unsubMessages = client.onUpdate("messages:getMessages", { roomId: activeRoomId }, (messages) => {
+        renderMessages(messages);
+        if (messages.length > lastMessageCount) {
+          const lastMsg = messages[messages.length - 1];
+          if (lastMsg && lastMsg.sender !== currentUser.name && lastMsg.sender !== "System" && lastMessageCount > 0) {
+            try { notifSound.play(); } catch (e) {}
+          }
+          lastMessageCount = messages.length;
+          const box = document.getElementById("chat-box");
+          setTimeout(() => { box.scrollTop = box.scrollHeight; }, 80);
+        }
+        client.mutation("messages:markMessagesRead", { roomId: activeRoomId, user: currentUser.name });
+      });
+
+      // Subscribe Presence
+      unsubPresence = client.onUpdate("messages:getPresence", { roomId: activeRoomId }, (users) => {
+        const others = users.filter((u) => u.user !== currentUser.name);
+        const statusText = document.getElementById("status-text");
+        const statusDot = document.getElementById("status-dot");
+        const typingEl = document.getElementById("typing-indicator");
+
+        if (others.length > 0) {
+          statusText.textContent = others.map((u) => u.user).join(", ") + " online";
+          statusDot.style.background = "#4CAF50";
+        } else {
+          statusText.textContent = "Offline";
+          statusDot.style.background = "#9e9e9e";
+        }
+
+        const typers = others.filter((u) => u.isTyping).map((u) => u.user);
+        if (typers.length > 0) {
+          typingEl.textContent = typers.join(", ") + " is typing...";
+          typingEl.style.display = "block";
+        } else {
+          typingEl.style.display = "none";
+        }
+      });
+
+      // Presence Heartbeat
+      client.mutation("messages:updatePresence", { roomId: activeRoomId, user: currentUser.name, isOnline: true });
+      heartbeatTimer = setInterval(() => {
+        if (activeRoomId && currentUser) {
+          client.mutation("messages:updatePresence", { roomId: activeRoomId, user: currentUser.name, isOnline: true });
+        }
+      }, 10000);
+    };
+
+    function cleanupActiveChat() {
+      if (activeRoomId && currentUser) {
+        client.mutation("messages:updatePresence", { roomId: activeRoomId, user: currentUser.name, isOnline: false, isTyping: false });
+      }
+      if (unsubMessages) { unsubMessages(); unsubMessages = null; }
+      if (unsubPresence) { unsubPresence(); unsubPresence = null; }
+      if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+      activeRoomId = "";
+      activeOtherMobile = "";
+    }
+
+    window.goBackHome = () => {
+      cleanupActiveChat();
+      showScreen("home-screen");
+    };
+
+    function renderMessages(messages) {
+      const box = document.getElementById("chat-box");
+      box.innerHTML = messages.map((m) => {
+        if (m.sender === "System") {
+          return `<div class="msg-system">${formatMessageText(m.text)}</div>`;
+        }
+        const isMe = m.sender === currentUser.name;
+        const cls = isMe ? "msg-me" : "msg-other";
+        let mediaHTML = "";
+        if (m.fileUrl) {
+          mediaHTML = m.fileType === "video"
+            ? `<video class="msg-media" controls src="${m.fileUrl}"></video>`
+            : `<img class="msg-media" src="${m.fileUrl}" alt="Photo" onclick="openImageModal('${m.fileUrl}')">`;
+        }
+        const safeRaw = m.text ? m.text.replace(/"/g, "&quot;") : "";
+        const copyBtn = m.text ? `<button class="copy-btn" data-text="${safeRaw}" onclick="copyMsg(this)"><i class="fas fa-copy"></i></button>` : "";
+        const ticks = isMe
+          ? (m.isRead ? `<span class="ticks read"><i class="fas fa-check-double"></i></span>` : `<span class="ticks"><i class="fas fa-check"></i></span>`)
+          : "";
+
+        return `
+          <div class="message ${cls}">
+            ${!isMe ? `<span class="sender-name">${escapeHtml(m.sender)}</span>` : ""}
+            ${mediaHTML}
+            ${m.text ? `<span class="msg-text">${formatMessageText(m.text)}</span>` : ""}
+            <div class="msg-footer">
+              <span class="timestamp">${formatTime(m.timestamp)}</span>
+              ${ticks}
+              ${copyBtn}
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    window.sendChatMessage = async () => {
+      const input = document.getElementById("message-input");
+      const text = input.value.trim();
+      if (!text || !activeRoomId) return;
+
+      input.value = "";
+      input.style.height = "auto";
+      input.focus();
+
+      await client.mutation("messages:sendMessage", {
+        roomId: activeRoomId,
+        text: text,
+        sender: currentUser.name,
+        senderMobile: currentUser.mobile,
+      });
+      client.mutation("messages:updatePresence", { roomId: activeRoomId, user: currentUser.name, isTyping: false });
+      triggerPushNotification(activeOtherMobile, currentUser.name, text);
+    };
+
+    window.handleTyping = (el) => {
+      el.style.height = "auto";
+      el.style.height = Math.min(el.scrollHeight, 95) + "px";
+      if (!activeRoomId) return;
+      client.mutation("messages:updatePresence", { roomId: activeRoomId, user: currentUser.name, isTyping: true });
+      clearTimeout(typingTimeout);
+      typingTimeout = setTimeout(() => {
+        if (activeRoomId) {
+          client.mutation("messages:updatePresence", { roomId: activeRoomId, user: currentUser.name, isTyping: false });
+        }
+      }, 2000);
+    };
+
+    window.handleSendKey = (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendChatMessage();
+      }
+    };
+
+    // Media Upload
+    const fileInput = document.getElementById("file-input");
+    const cameraBtn = document.getElementById("camera-btn");
+    cameraBtn.onclick = () => fileInput.click();
+
+    fileInput.onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file || !activeRoomId) return;
+      const msgInput = document.getElementById("message-input");
+      const fileType = file.type.startsWith("video/") ? "video" : "image";
+
+      msgInput.placeholder = "Uploading media...";
+      msgInput.disabled = true;
+      cameraBtn.disabled = true;
+
+      try {
+        const postUrl = await client.mutation("messages:generateUploadUrl");
+        const res = await fetch(postUrl, { method: "POST", headers: { "Content-Type": file.type }, body: file });
+        const { storageId } = await res.json();
+        const caption = msgInput.value.trim();
+
+        await client.mutation("messages:sendMessage", {
+          roomId: activeRoomId,
+          text: caption,
+          sender: currentUser.name,
+          senderMobile: currentUser.mobile,
+          storageId,
+          fileType,
+        });
+        msgInput.value = "";
+        msgInput.style.height = "auto";
+        triggerPushNotification(activeOtherMobile, currentUser.name, caption || "Sent a media file");
+      } catch (err) {
+        showToast("Upload failed!");
+      } finally {
+        msgInput.placeholder = "Type a message...";
+        msgInput.disabled = false;
+        cameraBtn.disabled = false;
+        fileInput.value = "";
+      }
+    };
+
+    // Helpers
+    function escapeHtml(str) {
+      return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function formatMessageText(text) {
+      let safe = escapeHtml(text);
+      safe = safe.replace(/(https?:\/\/[^\s]+)/g, '<a href="$1" target="_blank" class="chat-link" rel="noopener noreferrer">$1</a>');
+      safe = safe.replace(/\*(.*?)\*/g, "<strong>$1</strong>");
+      safe = safe.replace(/_(.*?)_/g, "<em>$1</em>");
+      safe = safe.replace(/\n/g, "<br>");
+      return safe;
+    }
+
+    function formatTime(ts) {
+      return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    }
+
+    window.copyMsg = (btn) => {
+      navigator.clipboard.writeText(btn.getAttribute("data-text"));
+      btn.innerHTML = '<i class="fas fa-check" style="color:green;"></i>';
+      setTimeout(() => { btn.innerHTML = '<i class="fas fa-copy"></i>'; }, 1500);
+    };
+
+    window.openImageModal = (src) => {
+      document.getElementById("modal-img").src = src;
+      document.getElementById("image-modal").style.display = "flex";
+    };
+
+    window.closeImageModal = () => {
+      document.getElementById("image-modal").style.display = "none";
+    };
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.style.display = "block";
+      setTimeout(() => { t.style.display = "none"; }, 2800);
+    }
+
+    window.addEventListener("beforeunload", () => {
+      if (activeRoomId && currentUser) {
+        client.mutation("messages:updatePresence", { roomId: activeRoomId, user: currentUser.name, isOnline: false });
+      }
+    });
+
+    init();
+  </script>
+</body>
+</html>
