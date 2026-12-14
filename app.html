@@ -11,6 +11,7 @@
       --primary: #075e54;
       --secondary: #128c7e;
       --accent: #25d366;
+      --danger: #d32f2f;
       --bg: #efeae2;
       --msg-me: #dcf8c6;
       --msg-other: #ffffff;
@@ -47,13 +48,13 @@
     .primary-btn { width: 100%; padding: 13px; background: var(--secondary); color: white; border: none; border-radius: 10px; font-size: 16px; font-weight: bold; cursor: pointer; margin-top: 4px; }
     .primary-btn:disabled { opacity: 0.6; cursor: not-allowed; }
     .link-btn { background: none; border: none; color: var(--secondary); font-size: 13px; font-weight: 600; margin-top: 14px; cursor: pointer; text-decoration: underline; }
-    .auth-error { color: #d32f2f; font-size: 13px; margin-bottom: 10px; min-height: 18px; font-weight: 500; }
+    .auth-error { color: var(--danger); font-size: 13px; margin-bottom: 10px; min-height: 18px; font-weight: 500; }
 
     /* Home Screen */
     #home-screen { background: white; }
     .header { background: var(--primary); color: white; padding: 11px 14px; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 2px 4px rgba(0,0,0,0.15); z-index: 10; }
     .header-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    .my-dp-wrap { position: relative; width: 42px; height: 42px; border-radius: 50%; background: rgba(255,255,255,0.2); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; overflow: visible; }
+    .my-dp-wrap { position: relative; width: 42px; height: 42px; border-radius: 50%; background: rgba(255,255,255,0.2); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
     .my-dp-img { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; display: none; }
     .my-dp-letter { font-weight: bold; font-size: 17px; color: white; text-transform: uppercase; }
     .dp-cam-badge { position: absolute; bottom: -2px; right: -2px; width: 17px; height: 17px; border-radius: 50%; background: var(--accent); color: white; font-size: 9px; display: flex; align-items: center; justify-content: center; border: 1.5px solid var(--primary); }
@@ -85,6 +86,7 @@
     .chat-avatar-sm img { width: 100%; height: 100%; object-fit: cover; }
     .status-line { font-size: 12px; display: flex; align-items: center; gap: 5px; opacity: 0.9; }
     .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #9e9e9e; }
+    .auto-del-banner { display: none; background: #fff8e1; color: #795548; font-size: 11.5px; text-align: center; padding: 5px 10px; border-bottom: 1px solid #ffe082; font-weight: 600; }
 
     .chat-container { flex: 1; padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; background-image: url('https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e7-911d-60d70fcded21.png'); background-repeat: repeat; scroll-behavior: smooth; }
     .message { max-width: 85%; padding: 8px 11px; border-radius: 9px; box-shadow: 0 1px 1px rgba(0,0,0,0.1); word-wrap: break-word; }
@@ -96,15 +98,16 @@
     .chat-link { color: #027eb5; text-decoration: underline; word-break: break-all; }
     .msg-media { max-width: 100%; max-height: 240px; border-radius: 6px; margin: 4px 0; display: block; cursor: pointer; object-fit: cover; }
     .msg-audio { width: 225px; max-width: 100%; height: 38px; margin: 4px 0; display: block; }
-    .msg-footer { display: flex; justify-content: flex-end; align-items: center; margin-top: 3px; gap: 6px; }
+    .msg-footer { display: flex; justify-content: flex-end; align-items: center; margin-top: 3px; gap: 7px; }
     .timestamp { font-size: 10px; color: var(--muted); }
     .ticks { font-size: 11px; color: #999; }
     .ticks.read { color: #34B7F1; }
-    .copy-btn { background: none; border: none; color: var(--muted); cursor: pointer; padding: 0; font-size: 12px; opacity: 0.65; }
+    .msg-action-btn { background: none; border: none; color: var(--muted); cursor: pointer; padding: 0; font-size: 12px; opacity: 0.65; }
+    .msg-del-btn:hover, .msg-del-btn:active { color: var(--danger); opacity: 1; }
 
     .typing-indicator { font-size: 12px; color: var(--secondary); font-style: italic; padding: 4px 15px; display: none; background: var(--bg); font-weight: 600; }
 
-    /* Input & Voice Recording Bar */
+    /* Input & Voice Bar */
     .input-area { display: flex; padding: 8px 10px; background: #f0f0f0; align-items: center; gap: 8px; }
     .input-wrapper { flex: 1; display: flex; align-items: center; background: white; border-radius: 24px; padding: 0 14px; }
     .input-wrapper textarea { flex: 1; padding: 11px 0; border: none; outline: none; font-size: 15px; background: transparent; resize: none; max-height: 95px; font-family: inherit; }
@@ -112,19 +115,31 @@
     .send-btn { background: var(--secondary); color: white; width: 45px; height: 45px; border-radius: 50%; display: flex; justify-content: center; align-items: center; border: none; cursor: pointer; font-size: 18px; flex-shrink: 0; }
 
     .record-bar { display: none; flex: 1; align-items: center; justify-content: space-between; background: white; border-radius: 24px; padding: 6px 14px; }
-    .rec-status { display: flex; align-items: center; gap: 8px; font-weight: bold; color: #d32f2f; font-size: 14px; }
-    .rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #d32f2f; animation: blink 1s infinite; }
+    .rec-status { display: flex; align-items: center; gap: 8px; font-weight: bold; color: var(--danger); font-size: 14px; }
+    .rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: blink 1s infinite; }
     @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
-    .rec-cancel-btn { background: #ffebee; color: #d32f2f; border: none; width: 34px; height: 34px; border-radius: 50%; cursor: pointer; font-size: 15px; }
+    .rec-cancel-btn { background: #ffebee; color: var(--danger); border: none; width: 34px; height: 34px; border-radius: 50%; cursor: pointer; font-size: 15px; }
 
     /* Modals */
-    .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 500; justify-content: center; align-items: center; padding: 18px; }
-    .modal-box { background: white; width: 100%; max-width: 355px; border-radius: 14px; padding: 20px; max-height: 90dvh; overflow-y: auto; }
-    .modal-box h3 { margin: 0 0 12px; color: var(--primary); }
-    .modal-actions { display: flex; gap: 10px; margin-top: 10px; }
+    .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.58); z-index: 500; justify-content: center; align-items: center; padding: 18px; }
+    .modal-box { background: white; width: 100%; max-width: 360px; border-radius: 14px; padding: 20px; max-height: 90dvh; overflow-y: auto; }
+    .modal-box h3 { margin: 0 0 12px; color: var(--primary); font-size: 18px; }
+    .modal-actions { display: flex; gap: 10px; margin-top: 12px; }
     .modal-actions button { flex: 1; padding: 11px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; }
     .btn-cancel { background: #e0e0e0; color: #333; }
     .btn-ok { background: var(--secondary); color: white; }
+
+    /* Delete Settings Modal Controls */
+    .setting-block { background: #f8f9fa; border: 1px solid #e6e6e6; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+    .setting-label { font-size: 13px; font-weight: bold; color: #333; margin-bottom: 8px; display: block; }
+    .ttl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .ttl-btn { padding: 8px 4px; border: 1.5px solid #ccc; background: white; border-radius: 8px; font-size: 12px; font-weight: 600; color: #444; cursor: pointer; }
+    .ttl-btn.active { border-color: var(--secondary); background: #e0f2f1; color: var(--primary); }
+
+    .danger-btn { width: 100%; padding: 11px 12px; border: none; border-radius: 9px; font-size: 14px; font-weight: bold; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 8px; }
+    .btn-media-clear { background: #fff3e0; color: #e65100; border: 1px solid #ffcc80; }
+    .btn-earth { background: #d32f2f; color: white; }
+    .btn-destroy { background: #4a0000; color: white; }
 
     .grp-photo-picker { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; cursor: pointer; background: #f5f7f9; padding: 10px; border-radius: 10px; border: 1px dashed #bbb; }
     .grp-photo-preview { width: 46px; height: 46px; border-radius: 50%; background: var(--secondary); color: white; display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; }
@@ -154,7 +169,6 @@
     <div class="auth-card">
       <div class="auth-logo" id="auth-logo"><i class="fas fa-comments"></i></div>
 
-      <!-- Quick PIN Lock Mode -->
       <div id="pin-lock-view" style="display: none;">
         <h2 id="lock-user-name">Welcome Back</h2>
         <p class="auth-sub" id="lock-user-mobile">+91 XXXXXXXXXX</p>
@@ -164,7 +178,6 @@
         <button class="link-btn" onclick="switchToFullAuth()">Switch Account / Register New</button>
       </div>
 
-      <!-- Register / Login Mode -->
       <div id="full-auth-view">
         <h2>Next Signal</h2>
         <p class="auth-sub">Create your account or login with PIN</p>
@@ -195,7 +208,6 @@
   <div id="home-screen" class="screen">
     <div class="header">
       <div class="header-left">
-        <!-- Tap to change Profile Photo -->
         <div class="my-dp-wrap" onclick="document.getElementById('profile-dp-input').click()" title="Change Profile Photo">
           <img id="my-dp-img" class="my-dp-img" src="">
           <span id="my-dp-letter" class="my-dp-letter">U</span>
@@ -245,8 +257,12 @@
       </div>
       <div class="header-actions">
         <button class="hdr-btn" id="add-member-btn" style="display:none;" onclick="openAddMemberModal()" title="Add Member"><i class="fas fa-user-plus"></i></button>
+        <button class="hdr-btn" onclick="openDeleteSettingsModal()" title="Delete & Storage Settings"><i class="fas fa-cog"></i></button>
       </div>
     </div>
+
+    <!-- Auto-Delete Indicator Banner -->
+    <div id="auto-del-banner" class="auto-del-banner"></div>
 
     <div class="chat-container" id="chat-box"></div>
     <div id="typing-indicator" class="typing-indicator">Someone is typing...</div>
@@ -256,12 +272,10 @@
       <input type="file" id="file-input" accept="image/*,video/*" style="display: none;">
       <button class="icon-btn" id="camera-btn" title="Send Photo/Video"><i class="fas fa-camera"></i></button>
 
-      <!-- Normal Text Input -->
       <div class="input-wrapper" id="text-input-wrapper">
         <textarea id="message-input" rows="1" placeholder="Type a message..." oninput="handleTyping(this)" onkeypress="handleSendKey(event)"></textarea>
       </div>
 
-      <!-- Recording Bar (Hidden by default) -->
       <div class="record-bar" id="record-bar">
         <div class="rec-status">
           <span class="rec-dot"></span>
@@ -270,10 +284,42 @@
         <button class="rec-cancel-btn" onclick="cancelVoiceRecording()" title="Cancel"><i class="fas fa-trash"></i></button>
       </div>
 
-      <!-- Mic / Send Button -->
       <button class="send-btn" id="action-btn" onclick="handleActionClick()">
         <i class="fas fa-microphone" id="action-icon"></i>
       </button>
+    </div>
+  </div>
+
+  <!-- DELETE & STORAGE SETTINGS MODAL -->
+  <div id="delete-settings-modal" class="modal-overlay">
+    <div class="modal-box">
+      <h3><i class="fas fa-shield-alt"></i> Delete & Storage Settings</h3>
+
+      <div class="setting-block">
+        <span class="setting-label"><i class="fas fa-clock"></i> Auto-Delete Old Messages (DB + Storage)</span>
+        <div class="ttl-grid">
+          <button class="ttl-btn" data-ttl="0" onclick="applyAutoDelete(0)">Off</button>
+          <button class="ttl-btn" data-ttl="3600000" onclick="applyAutoDelete(3600000)">1 Hour</button>
+          <button class="ttl-btn" data-ttl="86400000" onclick="applyAutoDelete(86400000)">24 Hours</button>
+          <button class="ttl-btn" data-ttl="604800000" onclick="applyAutoDelete(604800000)">7 Days</button>
+          <button class="ttl-btn" data-ttl="2592000000" onclick="applyAutoDelete(2592000000)">30 Days</button>
+        </div>
+      </div>
+
+      <div class="setting-block">
+        <span class="setting-label"><i class="fas fa-hdd"></i> Instant Cleanup Actions</span>
+        <button class="danger-btn btn-media-clear" onclick="handleClearMediaOnly()">
+          <i class="fas fa-photo-video"></i> Clear Media Only (Keep Text)
+        </button>
+        <button class="danger-btn btn-earth" onclick="handleDeleteFromEarth(false)">
+          <i class="fas fa-globe-americas"></i> Delete from Earth (Wipe All)
+        </button>
+        <button class="danger-btn btn-destroy" onclick="handleDeleteFromEarth(true)">
+          <i class="fas fa-skull-crossbones"></i> Destroy Entire Chat Forever
+        </button>
+      </div>
+
+      <button class="primary-btn" style="background:#555;" onclick="closeDeleteSettingsModal()">Close</button>
     </div>
   </div>
 
@@ -285,7 +331,6 @@
         <button class="auth-tab" id="modal-tab-group" onclick="switchModalTab('group')">Create Group</button>
       </div>
 
-      <!-- Direct Chat Form -->
       <div id="direct-chat-panel">
         <p style="font-size:13px; color:#666; margin:0 0 10px;">Enter registered mobile number:</p>
         <input type="tel" id="target-mobile-input" class="input-field" inputmode="numeric" maxlength="12" placeholder="Mobile Number">
@@ -296,7 +341,6 @@
         </div>
       </div>
 
-      <!-- Create Group Form -->
       <div id="create-group-panel" style="display:none;">
         <div class="grp-photo-picker" onclick="document.getElementById('group-dp-input').click()">
           <div class="grp-photo-preview" id="grp-photo-preview"><i class="fas fa-camera"></i></div>
@@ -339,21 +383,22 @@
     const PUSH_API_KEY = "ns_5b93cbb481d914901212272003a3ec65";
     const PUSH_ENDPOINT = "https://notificationservices.vercel.app/api/send-user";
 
-    let currentUser = null; // { name, mobile, avatarUrl }
-    let chatCache = {};     // roomId -> chatObj
+    let currentUser = null;
+    let chatCache = {};
     let activeRoomId = "";
     let activeIsGroup = false;
     let activeTitle = "";
-    let activeTargets = []; // array of mobile numbers for push notifications
+    let activeTargets = [];
+    let currentRoomTtl = 0;
 
     let unsubChatList = null;
     let unsubMessages = null;
     let unsubPresence = null;
+    let unsubSettings = null;
     let heartbeatTimer = null;
     let typingTimeout = null;
     let lastMessageCount = 0;
 
-    // Voice Recording State
     let mediaRecorder = null;
     let audioChunks = [];
     let audioStream = null;
@@ -364,7 +409,6 @@
 
     const notifSound = new Audio("https://actions.google.com/sounds/v1/alarms/beep_short.ogg");
 
-    // --- PUSH NOTIFICATIONS ---
     async function sendPushToTargets(senderLabel, messageText) {
       for (const targetMob of activeTargets) {
         if (!targetMob || targetMob === currentUser.mobile) continue;
@@ -385,18 +429,13 @@
       }
     }
 
-    // --- INIT ---
     function init() {
       const savedMobile = localStorage.getItem("app_user_mobile");
       const savedName = localStorage.getItem("app_user_name");
       const savedAvatar = localStorage.getItem("app_user_avatar");
 
       const authLogo = document.getElementById("auth-logo");
-      if (savedAvatar) {
-        authLogo.innerHTML = `<img src="${savedAvatar}" alt="DP">`;
-      } else {
-        authLogo.innerHTML = `<i class="fas fa-comments"></i>`;
-      }
+      authLogo.innerHTML = savedAvatar ? `<img src="${savedAvatar}" alt="DP">` : `<i class="fas fa-comments"></i>`;
 
       if (savedMobile) {
         document.getElementById("pin-lock-view").style.display = "block";
@@ -513,7 +552,6 @@
       subscribeChatList();
     }
 
-    // --- PROFILE PHOTO UPLOAD ---
     document.getElementById("profile-dp-input").addEventListener("change", async (e) => {
       const file = e.target.files[0];
       if (!file || !currentUser) return;
@@ -536,7 +574,6 @@
       }
     });
 
-    // --- GROUP PHOTO PICKER ---
     document.getElementById("group-dp-input").addEventListener("change", (e) => {
       const file = e.target.files[0];
       if (!file) return;
@@ -590,10 +627,8 @@
 
           listEl.innerHTML = chats.map((c) => {
             chatCache[c.roomId] = c;
-            // Update active targets if currently inside this group
-            if (activeRoomId === c.roomId && c.isGroup) {
-              activeTargets = c.members || [];
-            }
+            if (activeRoomId === c.roomId && c.isGroup) activeTargets = c.members || [];
+
             const safeTitle = escapeHtml(c.displayName);
             let avatarHTML = safeTitle.charAt(0);
             if (c.avatarUrl) avatarHTML = `<img src="${c.avatarUrl}">`;
@@ -621,7 +656,7 @@
       );
     }
 
-    // --- NEW CHAT / CREATE GROUP MODAL ---
+    // --- NEW CHAT / GROUP ---
     window.openNewChatModal = (tab) => {
       document.getElementById("target-mobile-input").value = "";
       document.getElementById("new-chat-error").textContent = "";
@@ -631,7 +666,6 @@
       pendingGroupFile = null;
       document.getElementById("grp-photo-preview").innerHTML = `<i class="fas fa-camera"></i>`;
       document.getElementById("group-dp-input").value = "";
-
       switchModalTab(tab || "direct");
       document.getElementById("new-chat-modal").style.display = "flex";
     };
@@ -675,7 +709,6 @@
       const errEl = document.getElementById("new-group-error");
       const btn = document.getElementById("create-grp-btn");
       errEl.textContent = "";
-
       if (!name) { errEl.textContent = "Please enter a group name."; return; }
 
       btn.disabled = true; btn.textContent = "Creating...";
@@ -690,33 +723,18 @@
 
         const memberMobiles = rawMembers ? rawMembers.split(/[\s,]+/).filter(Boolean) : [];
         const res = await client.mutation("messages:createGroup", {
-          name,
-          creatorMobile: currentUser.mobile,
-          creatorName: currentUser.name,
-          memberMobiles,
-          avatarStorageId,
+          name, creatorMobile: currentUser.mobile, creatorName: currentUser.name, memberMobiles, avatarStorageId,
         });
 
         if (res.success) {
           closeNewChatModal();
-          openChatRoom({
-            roomId: res.roomId,
-            displayName: res.groupName,
-            isGroup: true,
-            members: res.members,
-            avatarUrl: res.avatarUrl,
-          });
-        } else {
-          errEl.textContent = res.error;
-        }
-      } catch (e) {
-        errEl.textContent = "Could not create group. Try again.";
-      } finally {
-        btn.disabled = false; btn.textContent = "Create Group";
-      }
+          openChatRoom({ roomId: res.roomId, displayName: res.groupName, isGroup: true, members: res.members, avatarUrl: res.avatarUrl });
+        } else errEl.textContent = res.error;
+      } catch (e) { errEl.textContent = "Could not create group."; }
+      finally { btn.disabled = false; btn.textContent = "Create Group"; }
     };
 
-    // --- ADD MEMBER TO GROUP ---
+    // --- ADD GROUP MEMBER ---
     window.openAddMemberModal = () => {
       document.getElementById("add-member-mobile").value = "";
       document.getElementById("add-member-error").textContent = "";
@@ -733,17 +751,88 @@
       errEl.textContent = "";
       if (!mobile) { errEl.textContent = "Enter mobile number."; return; }
 
-      const res = await client.mutation("messages:addGroupMember", {
-        roomId: activeRoomId,
-        mobile,
-        addedBy: currentUser.name,
-      });
+      const res = await client.mutation("messages:addGroupMember", { roomId: activeRoomId, mobile, addedBy: currentUser.name });
       if (res.success) {
         activeTargets = res.members || activeTargets;
         closeAddMemberModal();
-        showToast(`${res.memberName} added to group!`);
+        showToast(`${res.memberName} added!`);
+      } else errEl.textContent = res.error;
+    };
+
+    // --- DELETE & STORAGE SETTINGS ---
+    window.openDeleteSettingsModal = () => {
+      updateTtlButtonsUI(currentRoomTtl);
+      document.getElementById("delete-settings-modal").style.display = "flex";
+    };
+
+    window.closeDeleteSettingsModal = () => {
+      document.getElementById("delete-settings-modal").style.display = "none";
+    };
+
+    function updateTtlButtonsUI(ttlMs) {
+      document.querySelectorAll(".ttl-btn").forEach((b) => {
+        b.classList.toggle("active", Number(b.getAttribute("data-ttl")) === Number(ttlMs));
+      });
+      const banner = document.getElementById("auto-del-banner");
+      const labels = { 3600000: "1 Hour", 86400000: "24 Hours", 604800000: "7 Days", 2592000000: "30 Days" };
+      if (ttlMs > 0 && labels[ttlMs]) {
+        banner.innerHTML = `<i class="fas fa-clock"></i> Auto-Delete ON: Messages & media vanish after ${labels[ttlMs]}`;
+        banner.style.display = "block";
       } else {
-        errEl.textContent = res.error;
+        banner.style.display = "none";
+      }
+    }
+
+    window.applyAutoDelete = async (ttlMs) => {
+      if (!activeRoomId) return;
+      await client.mutation("messages:setAutoDelete", {
+        roomId: activeRoomId,
+        ttlMs,
+        byUser: currentUser.name,
+      });
+      if (ttlMs > 0) {
+        await client.mutation("messages:cleanupExpiredMessages", { roomId: activeRoomId });
+      }
+      showToast(ttlMs > 0 ? "Auto-Delete updated!" : "Auto-Delete turned Off.");
+    };
+
+    window.handleDeleteSingleMsg = async (msgId) => {
+      if (!confirm("Delete this message permanently for everyone (DB + Storage)?")) return;
+      try {
+        await client.mutation("messages:deleteMessage", { messageId: msgId, roomId: activeRoomId });
+        showToast("Message permanently deleted.");
+      } catch (e) {
+        showToast("Could not delete message.");
+      }
+    };
+
+    window.handleClearMediaOnly = async () => {
+      if (!confirm("Delete all photos, videos, and voice notes from this chat to free storage? Text messages will remain.")) return;
+      closeDeleteSettingsModal();
+      showToast("Cleaning media files...");
+      const res = await client.mutation("messages:clearRoomMedia", { roomId: activeRoomId, byUser: currentUser.name });
+      showToast(`Cleared ${res.cleaned || 0} media file(s).`);
+    };
+
+    window.handleDeleteFromEarth = async (destroyRoom) => {
+      const warnMsg = destroyRoom
+        ? "⚠️ DESTROY CHAT FOREVER?\nAll messages, media files, and this chat room/group will be permanently erased from Earth for everyone!"
+        : "🌍 DELETE FROM EARTH?\nAll messages and media files in this chat will be permanently erased from both sides, database, and storage!";
+      if (!confirm(warnMsg)) return;
+
+      closeDeleteSettingsModal();
+      showToast("Erasing from database & storage...");
+      await client.mutation("messages:deleteFromEarth", {
+        roomId: activeRoomId,
+        destroyRoom,
+        byUser: currentUser.name,
+      });
+
+      if (destroyRoom) {
+        showToast("Chat destroyed permanently.");
+        goBackHome();
+      } else {
+        showToast("All messages & media wiped from Earth!");
       }
     };
 
@@ -773,6 +862,14 @@
       document.getElementById("typing-indicator").style.display = "none";
       updateActionIcon();
       showScreen("chat-screen");
+
+      // एक्सपायर्ड मैसेज और उनकी स्टोरेज फाइलें ऑटो-क्लीन करें
+      client.mutation("messages:cleanupExpiredMessages", { roomId: activeRoomId }).catch(() => {});
+
+      unsubSettings = client.onUpdate("messages:getRoomSettings", { roomId: activeRoomId }, (st) => {
+        currentRoomTtl = st ? st.ttlMs : 0;
+        updateTtlButtonsUI(currentRoomTtl);
+      });
 
       unsubMessages = client.onUpdate("messages:getMessages", { roomId: activeRoomId }, (messages) => {
         renderMessages(messages);
@@ -826,9 +923,12 @@
       }
       if (unsubMessages) { unsubMessages(); unsubMessages = null; }
       if (unsubPresence) { unsubPresence(); unsubPresence = null; }
+      if (unsubSettings) { unsubSettings(); unsubSettings = null; }
       if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
       activeRoomId = "";
       activeTargets = [];
+      currentRoomTtl = 0;
+      document.getElementById("auto-del-banner").style.display = "none";
     }
 
     window.goBackHome = () => {
@@ -855,7 +955,8 @@
           }
         }
         const safeRaw = m.text ? m.text.replace(/"/g, "&quot;") : "";
-        const copyBtn = m.text ? `<button class="copy-btn" data-text="${safeRaw}" onclick="copyMsg(this)"><i class="fas fa-copy"></i></button>` : "";
+        const copyBtn = m.text ? `<button class="msg-action-btn" data-text="${safeRaw}" onclick="copyMsg(this)" title="Copy"><i class="fas fa-copy"></i></button>` : "";
+        const delBtn = `<button class="msg-action-btn msg-del-btn" onclick="handleDeleteSingleMsg('${m._id}')" title="Delete permanently"><i class="fas fa-trash-alt"></i></button>`;
         const ticks = isMe
           ? (m.isRead ? `<span class="ticks read"><i class="fas fa-check-double"></i></span>` : `<span class="ticks"><i class="fas fa-check"></i></span>`)
           : "";
@@ -869,50 +970,37 @@
               <span class="timestamp">${formatTime(m.timestamp)}</span>
               ${ticks}
               ${copyBtn}
+              ${delBtn}
             </div>
           </div>
         `;
       }).join("");
     }
 
-    // --- TEXT & VOICE MESSAGE HANDLING ---
+    // --- TEXT & VOICE ---
     function updateActionIcon() {
       const text = document.getElementById("message-input").value.trim();
       const icon = document.getElementById("action-icon");
-      if (isRecording || text.length > 0) {
-        icon.className = "fas fa-paper-plane";
-      } else {
-        icon.className = "fas fa-microphone";
-      }
+      icon.className = (isRecording || text.length > 0) ? "fas fa-paper-plane" : "fas fa-microphone";
     }
 
     window.handleActionClick = () => {
-      if (isRecording) {
-        stopAndSendVoice();
-        return;
-      }
+      if (isRecording) { stopAndSendVoice(); return; }
       const text = document.getElementById("message-input").value.trim();
-      if (text.length > 0) {
-        sendChatMessage();
-      } else {
-        startVoiceRecording();
-      }
+      if (text.length > 0) sendChatMessage();
+      else startVoiceRecording();
     };
 
     async function startVoiceRecording() {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        showToast("Microphone not supported on this device.");
+        showToast("Microphone not supported.");
         return;
       }
       try {
         audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
         audioChunks = [];
         mediaRecorder = new MediaRecorder(audioStream);
-
-        mediaRecorder.ondataavailable = (e) => {
-          if (e.data && e.data.size > 0) audioChunks.push(e.data);
-        };
-
+        mediaRecorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) audioChunks.push(e.data); };
         mediaRecorder.start();
         isRecording = true;
         recordSeconds = 0;
@@ -940,10 +1028,7 @@
         mediaRecorder.onstop = null;
         mediaRecorder.stop();
       }
-      if (audioStream) {
-        audioStream.getTracks().forEach((t) => t.stop());
-        audioStream = null;
-      }
+      if (audioStream) { audioStream.getTracks().forEach((t) => t.stop()); audioStream = null; }
       isRecording = false;
       audioChunks = [];
       document.getElementById("record-bar").style.display = "none";
@@ -960,16 +1045,8 @@
       mediaRecorder.onstop = async () => {
         const mimeType = mediaRecorder.mimeType || "audio/webm";
         const blob = new Blob(audioChunks, { type: mimeType });
-
-        if (audioStream) {
-          audioStream.getTracks().forEach((t) => t.stop());
-          audioStream = null;
-        }
-
-        if (blob.size < 500 || !roomToSend) {
-          showToast("Voice note too short.");
-          return;
-        }
+        if (audioStream) { audioStream.getTracks().forEach((t) => t.stop()); audioStream = null; }
+        if (blob.size < 500 || !roomToSend) { showToast("Voice note too short."); return; }
 
         showToast("Sending voice message...");
         try {
@@ -978,19 +1055,12 @@
           const { storageId } = await res.json();
 
           await client.mutation("messages:sendMessage", {
-            roomId: roomToSend,
-            text: "",
-            sender: currentUser.name,
-            senderMobile: currentUser.mobile,
-            storageId,
-            fileType: "audio",
+            roomId: roomToSend, text: "", sender: currentUser.name, senderMobile: currentUser.mobile, storageId, fileType: "audio",
           });
 
           const senderLabel = activeIsGroup ? `${activeTitle}: ${currentUser.name}` : currentUser.name;
           sendPushToTargets(senderLabel, "🎤 Voice Message");
-        } catch (err) {
-          showToast("Voice upload failed!");
-        }
+        } catch (err) { showToast("Voice upload failed!"); }
       };
 
       isRecording = false;
@@ -1012,10 +1082,7 @@
       input.focus();
 
       await client.mutation("messages:sendMessage", {
-        roomId: activeRoomId,
-        text: text,
-        sender: currentUser.name,
-        senderMobile: currentUser.mobile,
+        roomId: activeRoomId, text: text, sender: currentUser.name, senderMobile: currentUser.mobile,
       });
       client.mutation("messages:updatePresence", { roomId: activeRoomId, user: currentUser.name, isTyping: false });
 
@@ -1031,20 +1098,14 @@
       client.mutation("messages:updatePresence", { roomId: activeRoomId, user: currentUser.name, isTyping: true });
       clearTimeout(typingTimeout);
       typingTimeout = setTimeout(() => {
-        if (activeRoomId) {
-          client.mutation("messages:updatePresence", { roomId: activeRoomId, user: currentUser.name, isTyping: false });
-        }
+        if (activeRoomId) client.mutation("messages:updatePresence", { roomId: activeRoomId, user: currentUser.name, isTyping: false });
       }, 2000);
     };
 
     window.handleSendKey = (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        sendChatMessage();
-      }
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChatMessage(); }
     };
 
-    // Media Upload
     const fileInput = document.getElementById("file-input");
     const cameraBtn = document.getElementById("camera-btn");
     cameraBtn.onclick = () => fileInput.click();
@@ -1066,12 +1127,7 @@
         const caption = msgInput.value.trim();
 
         await client.mutation("messages:sendMessage", {
-          roomId: activeRoomId,
-          text: caption,
-          sender: currentUser.name,
-          senderMobile: currentUser.mobile,
-          storageId,
-          fileType,
+          roomId: activeRoomId, text: caption, sender: currentUser.name, senderMobile: currentUser.mobile, storageId, fileType,
         });
         msgInput.value = "";
         msgInput.style.height = "auto";
@@ -1089,7 +1145,6 @@
       }
     };
 
-    // Helpers
     function escapeHtml(str) {
       return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
