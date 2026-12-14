@@ -129,7 +129,6 @@
     .btn-cancel { background: #e0e0e0; color: #333; }
     .btn-ok { background: var(--secondary); color: white; }
 
-    /* Delete Settings & Message Action Controls */
     .setting-block { background: #f8f9fa; border: 1px solid #e6e6e6; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
     .setting-label { font-size: 13px; font-weight: bold; color: #333; margin-bottom: 8px; display: block; }
     .ttl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
@@ -168,8 +167,15 @@
     <div class="auth-card">
       <div class="auth-logo" id="auth-logo"><i class="fas fa-comments"></i></div>
 
+      <!-- Auto-Unlocking View -->
+      <div id="auto-login-view" style="display: none; padding: 14px 0;">
+        <h2 id="auto-user-name">Next Signal</h2>
+        <p class="auth-sub" style="margin-bottom:0;">Signing you in automatically...</p>
+      </div>
+
+      <!-- Manual PIN Lock Mode (Only if user tapped Lock button) -->
       <div id="pin-lock-view" style="display: none;">
-        <h2 id="lock-user-name">Welcome Back</h2>
+        <h2 id="lock-user-name">Locked</h2>
         <p class="auth-sub" id="lock-user-mobile">+91 XXXXXXXXXX</p>
         <div class="auth-error" id="lock-error"></div>
         <input type="password" id="unlock-pin" class="input-field pin-input" inputmode="numeric" maxlength="6" placeholder="••••" onkeypress="if(event.key==='Enter') unlockWithPin()">
@@ -177,6 +183,7 @@
         <button class="link-btn" onclick="switchToFullAuth()">Switch Account / Register New</button>
       </div>
 
+      <!-- Register / Login Mode -->
       <div id="full-auth-view">
         <h2>Next Signal</h2>
         <p class="auth-sub">Create your account or login with PIN</p>
@@ -219,7 +226,7 @@
       </div>
       <div class="header-actions">
         <button class="hdr-btn" onclick="openNewChatModal('group')" title="Create Group"><i class="fas fa-users"></i></button>
-        <button class="hdr-btn" onclick="lockApp()" title="Lock with PIN"><i class="fas fa-lock"></i></button>
+        <button class="hdr-btn" onclick="lockApp()" title="Lock Now"><i class="fas fa-lock"></i></button>
         <button class="hdr-btn" onclick="logoutAccount()" title="Switch Account"><i class="fas fa-sign-out-alt"></i></button>
       </div>
     </div>
@@ -393,6 +400,7 @@
     const PUSH_ENDPOINT = "https://notificationservices.vercel.app/api/send-user";
 
     let currentUser = null;
+    let currentPin = "";
     let chatCache = {};
     let activeRoomId = "";
     let activeIsGroup = false;
@@ -401,6 +409,7 @@
     let currentRoomTtl = 0;
     let pendingDeleteMsgId = null;
 
+    let unsubUserWatch = null;
     let unsubChatList = null;
     let unsubMessages = null;
     let unsubPresence = null;
@@ -439,23 +448,103 @@
       }
     }
 
-    function init() {
+    function clearSavedCredentials() {
+      localStorage.removeItem("app_user_mobile");
+      localStorage.removeItem("app_user_name");
+      localStorage.removeItem("app_user_pin");
+      localStorage.removeItem("app_user_avatar");
+      try {
+        if (window.AndroidPush && typeof window.AndroidPush.unregisterUser === "function") {
+          window.AndroidPush.unregisterUser();
+        }
+      } catch (e) {}
+    }
+
+    // --- INIT: AUTO-LOGIN WITH SAVED PIN ---
+    async function init() {
       const savedMobile = localStorage.getItem("app_user_mobile");
       const savedName = localStorage.getItem("app_user_name");
+      const savedPin = localStorage.getItem("app_user_pin");
       const savedAvatar = localStorage.getItem("app_user_avatar");
 
       const authLogo = document.getElementById("auth-logo");
       authLogo.innerHTML = savedAvatar ? `<img src="${savedAvatar}" alt="DP">` : `<i class="fas fa-comments"></i>`;
 
-      if (savedMobile) {
+      if (savedMobile && savedPin) {
+        // पिन सेव है -> सीधे बैकग्राउंड में वेरिफाई करके अंदर ले जाएं
+        document.getElementById("auto-login-view").style.display = "block";
+        document.getElementById("pin-lock-view").style.display = "none";
+        document.getElementById("full-auth-view").style.display = "none";
+        document.getElementById("auto-user-name").textContent = savedName || "Next Signal";
+
+        try {
+          const res = await client.mutation("messages:loginUser", { mobile: savedMobile, pin: savedPin });
+          if (res.success) {
+            completeLogin(res.user, savedPin);
+            return;
+          } else {
+            // एडमिन ने खाता हटा दिया या पिन अमान्य है -> तुरंत सेव डेटा मिटाएं
+            clearSavedCredentials();
+            document.getElementById("auth-error").textContent = res.error || "Account removed.";
+          }
+        } catch (e) {
+          // नेटवर्क एरर की स्थिति में ऑफलाइन सेव डेटा से खोलें, और watchUser लाइव होते ही चेक कर लेगा
+          completeLogin({ name: savedName || savedMobile, mobile: savedMobile, avatarUrl: savedAvatar || null }, savedPin);
+          return;
+        }
+      } else if (savedMobile) {
+        // पुराने सेशन के लिए एक बार PIN मांगकर सेव कर लेगा
+        document.getElementById("auto-login-view").style.display = "none";
         document.getElementById("pin-lock-view").style.display = "block";
         document.getElementById("full-auth-view").style.display = "none";
         document.getElementById("lock-user-name").textContent = savedName || "Welcome Back";
         document.getElementById("lock-user-mobile").textContent = savedMobile;
-      } else {
-        document.getElementById("pin-lock-view").style.display = "none";
-        document.getElementById("full-auth-view").style.display = "block";
+        return;
       }
+
+      document.getElementById("auto-login-view").style.display = "none";
+      document.getElementById("pin-lock-view").style.display = "none";
+      document.getElementById("full-auth-view").style.display = "block";
+    }
+
+    // --- REAL-TIME WATCHER: IF ADMIN DELETES ACCOUNT, WIPE & LOGOUT IMMEDIATELY ---
+    function startUserWatcher(mobile, pin) {
+      if (unsubUserWatch) { unsubUserWatch(); unsubUserWatch = null; }
+      unsubUserWatch = client.onUpdate(
+        "messages:watchUser",
+        { mobile, pin },
+        (status) => {
+          if (!status) return;
+          if (!status.valid) {
+            forceAccountRemoval(status.reason || "Your account was removed by Admin.");
+          } else if (status.user && currentUser) {
+            currentUser.name = status.user.name;
+            if (status.user.avatarUrl !== currentUser.avatarUrl) {
+              currentUser.avatarUrl = status.user.avatarUrl;
+              if (status.user.avatarUrl) localStorage.setItem("app_user_avatar", status.user.avatarUrl);
+              else localStorage.removeItem("app_user_avatar");
+              updateMyDpUI();
+            }
+          }
+        }
+      );
+    }
+
+    function forceAccountRemoval(reasonMsg) {
+      cleanupActiveChat();
+      if (unsubChatList) { unsubChatList(); unsubChatList = null; }
+      if (unsubUserWatch) { unsubUserWatch(); unsubUserWatch = null; }
+      clearSavedCredentials();
+      currentUser = null;
+      currentPin = "";
+
+      document.getElementById("auth-logo").innerHTML = `<i class="fas fa-comments"></i>`;
+      document.getElementById("auto-login-view").style.display = "none";
+      document.getElementById("pin-lock-view").style.display = "none";
+      document.getElementById("full-auth-view").style.display = "block";
+      document.getElementById("auth-error").textContent = reasonMsg;
+      showScreen("auth-screen");
+      showToast(reasonMsg);
     }
 
     // --- AUTH ---
@@ -468,6 +557,7 @@
     };
 
     window.switchToFullAuth = () => {
+      document.getElementById("auto-login-view").style.display = "none";
       document.getElementById("pin-lock-view").style.display = "none";
       document.getElementById("full-auth-view").style.display = "block";
       document.getElementById("lock-error").textContent = "";
@@ -487,7 +577,7 @@
       btn.disabled = true; btn.textContent = "Creating...";
       try {
         const res = await client.mutation("messages:registerUser", { name, mobile, pin });
-        if (res.success) completeLogin(res.user);
+        if (res.success) completeLogin(res.user, pin);
         else errEl.textContent = res.error;
       } catch (e) { errEl.textContent = "Connection error."; }
       finally { btn.disabled = false; btn.textContent = "Create Account"; }
@@ -505,7 +595,7 @@
       btn.disabled = true; btn.textContent = "Verifying...";
       try {
         const res = await client.mutation("messages:loginUser", { mobile, pin });
-        if (res.success) completeLogin(res.user);
+        if (res.success) completeLogin(res.user, pin);
         else errEl.textContent = res.error;
       } catch (e) { errEl.textContent = "Connection error."; }
       finally { btn.disabled = false; btn.textContent = "Login"; }
@@ -525,8 +615,10 @@
         const res = await client.mutation("messages:loginUser", { mobile, pin });
         if (res.success) {
           document.getElementById("unlock-pin").value = "";
-          completeLogin(res.user);
-        } else errEl.textContent = res.error;
+          completeLogin(res.user, pin);
+        } else {
+          errEl.textContent = res.error;
+        }
       } catch (e) { errEl.textContent = "Connection error."; }
       finally { btn.disabled = false; btn.textContent = "Unlock Chat"; }
     };
@@ -545,10 +637,12 @@
       }
     }
 
-    function completeLogin(user) {
+    function completeLogin(user, pin) {
       currentUser = user;
+      currentPin = pin;
       localStorage.setItem("app_user_mobile", user.mobile);
       localStorage.setItem("app_user_name", user.name);
+      localStorage.setItem("app_user_pin", pin);
       if (user.avatarUrl) localStorage.setItem("app_user_avatar", user.avatarUrl);
       else localStorage.removeItem("app_user_avatar");
 
@@ -558,6 +652,7 @@
       try { if (window.NSPush && window.NSPush.setUser) window.NSPush.setUser(user.mobile, PUSH_API_KEY); } catch (e) {}
       try { if (window.AndroidPush && window.AndroidPush.registerUser) window.AndroidPush.registerUser(PUSH_SITE_ID, user.mobile, PUSH_API_KEY); } catch (e) {}
 
+      startUserWatcher(user.mobile, pin);
       showScreen("home-screen");
       subscribeChatList();
     }
@@ -595,10 +690,24 @@
       reader.readAsDataURL(file);
     });
 
+    // मैन्युअल लॉक बटन दबाने पर ही लॉक स्क्रीन दिखेगी
     window.lockApp = () => {
       cleanupActiveChat();
       if (unsubChatList) { unsubChatList(); unsubChatList = null; }
-      init();
+      if (unsubUserWatch) { unsubUserWatch(); unsubUserWatch = null; }
+
+      const savedMobile = localStorage.getItem("app_user_mobile");
+      const savedName = localStorage.getItem("app_user_name");
+      const savedAvatar = localStorage.getItem("app_user_avatar");
+
+      document.getElementById("auth-logo").innerHTML = savedAvatar ? `<img src="${savedAvatar}" alt="DP">` : `<i class="fas fa-comments"></i>`;
+      document.getElementById("auto-login-view").style.display = "none";
+      document.getElementById("full-auth-view").style.display = "none";
+      document.getElementById("pin-lock-view").style.display = "block";
+      document.getElementById("lock-user-name").textContent = savedName || "Locked";
+      document.getElementById("lock-user-mobile").textContent = savedMobile || "";
+      document.getElementById("lock-error").textContent = "";
+      document.getElementById("unlock-pin").value = "";
       showScreen("auth-screen");
     };
 
@@ -606,12 +715,11 @@
       if (confirm("Remove saved account from this device?")) {
         cleanupActiveChat();
         if (unsubChatList) { unsubChatList(); unsubChatList = null; }
-        localStorage.removeItem("app_user_mobile");
-        localStorage.removeItem("app_user_name");
-        localStorage.removeItem("app_user_avatar");
-        try { if (window.AndroidPush && window.AndroidPush.unregisterUser) window.AndroidPush.unregisterUser(); } catch (e) {}
+        if (unsubUserWatch) { unsubUserWatch(); unsubUserWatch = null; }
+        clearSavedCredentials();
         currentUser = null;
-        init();
+        currentPin = "";
+        switchToFullAuth();
         showScreen("auth-screen");
       }
     };
@@ -769,7 +877,7 @@
       } else errEl.textContent = res.error;
     };
 
-    // --- SINGLE MESSAGE DELETE MODAL (SOFT DELETE ONLY FOR USERS) ---
+    // --- SINGLE MESSAGE DELETE MODAL ---
     window.openMsgDeleteModal = (msgId, isMyMsg) => {
       pendingDeleteMsgId = msgId;
       const btnEveryone = document.getElementById("btn-del-everyone");
