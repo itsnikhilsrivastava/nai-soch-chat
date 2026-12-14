@@ -1,13 +1,16 @@
 import { query, mutation } from "./_generated/server";
 
+// सेफ स्टोरेज डिलीट हेल्पर
 async function safeDeleteStorage(ctx, storageId) {
   if (!storageId) return;
   try {
     await ctx.storage.delete(storageId);
-  } catch (e) {}
+  } catch (e) {
+    // फाइल पहले ही डिलीट हो चुकी हो तो एरर न आए
+  }
 }
 
-// --- MESSAGES (Admin sees all; Users don't see deleted/hidden) ---
+// --- MESSAGES ---
 export const getMessages = query({
   handler: async (ctx, args) => {
     const messages = await ctx.db.query("messages")
@@ -77,7 +80,7 @@ export const markMessagesRead = mutation({
   },
 });
 
-// --- SOFT DELETE FOR USERS (Stays visible in Admin Panel) ---
+// --- SOFT DELETE (USER SIDE ONLY; ADMIN PANEL KEEPS ALL RECORDS) ---
 export const deleteMessageForMe = mutation({
   handler: async (ctx, args) => {
     const msg = await ctx.db.get(args.messageId);
@@ -129,7 +132,7 @@ export const clearChatForMe = mutation({
   },
 });
 
-// --- ADMIN FINAL HARD DELETE (DB + STORAGE) ---
+// --- ADMIN FINAL HARD DELETE (DB + STORAGE PERMANENT REMOVAL) ---
 export const adminHardDeleteMessage = mutation({
   handler: async (ctx, args) => {
     const msg = await ctx.db.get(args.messageId);
@@ -142,7 +145,7 @@ export const adminHardDeleteMessage = mutation({
   },
 });
 
-// --- AUTO-DELETE (DISAPPEARING MESSAGES) ---
+// --- AUTO-DELETE (DISAPPEARING MESSAGES) SETTINGS ---
 export const getRoomSettings = query({
   handler: async (ctx, args) => {
     const setting = await ctx.db.query("roomSettings")
@@ -325,7 +328,9 @@ export const getActiveRooms = query({
           else if (msg.fileType === "image") preview = "📷 Photo";
           else preview = "New message";
         }
-        if (msg.deletedForEveryone) preview = "🗑️ [Deleted by user] " + preview;
+        if (msg.deletedForEveryone) {
+          preview = `🗑️ [Deleted] ${preview}`;
+        }
 
         rooms[msg.roomId] = {
           roomId: msg.roomId,
@@ -698,7 +703,7 @@ export const getUserChats = query({
 
     for (const msg of messages) {
       if (msg.deletedForEveryone) continue;
-      if (Array.isArray(msg.hiddenFor) && msg.hiddenFor.includes(myMob)) continue;
+      if (myMob && Array.isArray(msg.hiddenFor) && msg.hiddenFor.includes(myMob)) continue;
 
       let isMine = false;
       let isGroup = false;
