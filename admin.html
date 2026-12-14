@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Admin Dashboard</title>
-  <link href="[https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css](https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css)" rel="stylesheet">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
   <style>
     body { font-family: Arial, sans-serif; margin: 0; padding: 0; background-color: #f0f2f5; display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
     .header { background-color: #075e54; color: white; padding: 14px 15px; display: flex; justify-content: space-between; align-items: center; z-index: 10; }
@@ -117,7 +117,7 @@
       <button class="purge-btn" style="background:#ef6c00;" onclick="runPurge(7, true)">🧹 Delete Media Older Than 7 Days</button>
       <button class="purge-btn" style="background:#e65100;" onclick="runPurge(0, true)">📷 Delete ALL Media Files (Keep Text)</button>
       <button class="purge-btn" style="background:#c62828;" onclick="runPurge(30, false)">🗑️ Delete Messages & Media > 30 Days</button>
-      <button class="purge-btn" style="background:#7f0000;" onclick="runPurge(0, false)">🌍 Delete ALL Chats From Earth</button>
+      <button class="purge-btn" style="background:#7f0000;" onclick="runPurge(0, false)">🌍 Delete ALL Chats Forever (Admin Purge)</button>
 
       <div class="modal-btns">
         <button class="close-btn" onclick="document.getElementById('storage-modal').style.display='none'">Close</button>
@@ -139,8 +139,8 @@
   </div>
 
   <script type="module">
-    import { ConvexClient } from "[https://esm.sh/convex/browser](https://esm.sh/convex/browser)";
-    const CONVEX_URL = "[https://beloved-hare-920.convex.cloud](https://beloved-hare-920.convex.cloud)";
+    import { ConvexClient } from "https://esm.sh/convex/browser";
+    const CONVEX_URL = "https://beloved-hare-920.convex.cloud";
     const client = new ConvexClient(CONVEX_URL);
 
     let agentJoinedRooms = new Set();
@@ -182,7 +182,7 @@
     window.runPurge = async (olderThanDays, mediaOnly) => {
       const msg = mediaOnly
         ? (olderThanDays > 0 ? `Delete all media files older than ${olderThanDays} days from storage?` : "Delete ALL media files from storage (text will remain)?")
-        : (olderThanDays > 0 ? `Delete all messages & media older than ${olderThanDays} days?` : "⚠️ WARNING: Permanently delete ALL messages & media files across every chat?");
+        : (olderThanDays > 0 ? `Delete all messages & media older than ${olderThanDays} days?` : "⚠️ FINAL DELETE: Permanently erase ALL messages & media files across every chat?");
       if (!confirm(msg)) return;
 
       const res = await client.mutation("messages:adminPurgeStorage", { olderThanDays, mediaOnly });
@@ -309,7 +309,7 @@
           });
           agentJoinedRooms.add(roomId);
         }
-      } else if (roomId.startsWith('admin_')) {
+      } else if (roomId.startsWith('admin_') || roomId.startsWith('dm_') || roomId.startsWith('grp_')) {
         localStorage.setItem(`ns_chat_name_${roomId}`, myAdminName);
       }
 
