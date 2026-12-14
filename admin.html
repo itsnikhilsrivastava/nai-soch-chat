@@ -9,11 +9,11 @@
     body { font-family: Arial, sans-serif; margin: 0; padding: 0; background-color: #f0f2f5; display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
     .header { background-color: #075e54; color: white; padding: 14px 15px; display: flex; justify-content: space-between; align-items: center; z-index: 10; }
     .header h2 { margin: 0; font-size: 18px; }
-    .btn-group { display: flex; gap: 8px; }
-    .btn { background: #128c7e; color: white; border: none; padding: 8px 11px; border-radius: 6px; cursor: pointer; font-weight: bold; }
+    .btn-group { display: flex; gap: 7px; }
+    .btn { background: #128c7e; color: white; border: none; padding: 8px 10px; border-radius: 6px; cursor: pointer; font-weight: bold; }
     .btn-new { background: #25D366; }
+    .btn-clean { background: #e65100; }
 
-    /* Tabs */
     .tabs { display: flex; background: #075e54; border-top: 1px solid rgba(255,255,255,0.12); }
     .tab-btn { flex: 1; padding: 12px; background: none; border: none; color: rgba(255,255,255,0.75); font-size: 14px; font-weight: bold; cursor: pointer; border-bottom: 3px solid transparent; }
     .tab-btn.active { color: white; border-bottom-color: #25D366; }
@@ -21,14 +21,13 @@
     .panel-section { flex: 1; overflow-y: auto; background: white; display: none; flex-direction: column; }
     .panel-section.active { display: flex; }
 
-    /* Search Bar in Users Tab */
     .search-bar { padding: 10px 14px; background: #f7f8fa; border-bottom: 1px solid #e5e5e5; }
     .search-bar input { width: 100%; padding: 10px 12px; border: 1px solid #d0d0d0; border-radius: 8px; font-size: 14px; box-sizing: border-box; outline: none; }
 
-    /* Room & User Cards */
     .room-card { display: flex; padding: 14px 15px; border-bottom: 1px solid #ececec; cursor: pointer; align-items: center; }
     .room-card:hover { background: #fafafa; }
-    .avatar { width: 44px; height: 44px; background: #128c7e; border-radius: 50%; display: flex; justify-content: center; align-items: center; color: white; font-weight: bold; margin-right: 13px; font-size: 17px; flex-shrink: 0; text-transform: uppercase; }
+    .avatar { width: 44px; height: 44px; background: #128c7e; border-radius: 50%; display: flex; justify-content: center; align-items: center; color: white; font-weight: bold; margin-right: 13px; font-size: 17px; flex-shrink: 0; text-transform: uppercase; overflow: hidden; }
+    .avatar img { width: 100%; height: 100%; object-fit: cover; }
     .room-info { flex: 1; overflow: hidden; }
     .room-name { font-weight: bold; color: #222; font-size: 15px; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .last-msg { color: #666; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -49,14 +48,20 @@
     .chat-header { background: #075e54; color: white; padding: 14px 15px; display: flex; align-items: center; gap: 14px; font-weight: bold; }
     .back-btn { background: none; border: none; color: white; font-size: 18px; cursor: pointer; }
 
-    #widget-modal { display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 200; justify-content: center; align-items: center; }
-    .modal-content { background: white; width: 85%; max-width: 450px; padding: 20px; border-radius: 10px; }
+    .modal-overlay { display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.55); z-index: 200; justify-content: center; align-items: center; padding: 15px; box-sizing: border-box; }
+    .modal-content { background: white; width: 100%; max-width: 420px; padding: 20px; border-radius: 12px; box-sizing: border-box; }
     .modal-content input { width: 100%; padding: 10px; margin: 10px 0; border: 1px solid #ccc; border-radius: 5px; box-sizing: border-box; }
     .modal-content textarea { width: 100%; height: 120px; padding: 10px; box-sizing: border-box; font-family: monospace; font-size: 12px; border-radius: 5px; border: 1px solid #ccc; }
     .modal-btns { display: flex; gap: 10px; margin-top: 15px; }
     .modal-btns button { flex: 1; padding: 10px; border: none; border-radius: 5px; font-weight: bold; cursor: pointer; color: white; }
     .generate-btn { background: #075e54; }
-    .close-btn { background: #ff4444; }
+    .close-btn { background: #666; }
+
+    .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+    .stat-card { background: #f4f6f8; border-radius: 8px; padding: 10px 6px; text-align: center; }
+    .stat-num { font-size: 18px; font-weight: bold; color: #075e54; display: block; }
+    .stat-lbl { font-size: 11px; color: #666; }
+    .purge-btn { width: 100%; padding: 11px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; margin-bottom: 8px; color: white; font-size: 13px; }
   </style>
 </head>
 <body>
@@ -65,25 +70,23 @@
     <h2>Admin Panel</h2>
     <div class="btn-group">
       <button class="btn btn-new" onclick="createNewRoom()" title="Create New Room"><i class="fas fa-plus"></i></button>
+      <button class="btn btn-clean" onclick="openStorageModal()" title="Storage & Database Cleanup"><i class="fas fa-broom"></i></button>
       <button class="btn" onclick="changeAdminName()" title="Change Admin Name"><i class="fas fa-user-edit"></i></button>
       <button class="btn" onclick="openWidgetModal()" title="Get Widget Code"><i class="fas fa-code"></i></button>
     </div>
   </div>
 
-  <!-- Navigation Tabs -->
   <div class="tabs">
     <button class="tab-btn active" id="tab-chats" onclick="switchTab('chats')">Chats (<span id="chat-count">0</span>)</button>
     <button class="tab-btn" id="tab-users" onclick="switchTab('users')">Users & PINs (<span id="user-count">0</span>)</button>
   </div>
 
-  <!-- Chats Tab -->
   <div id="section-chats" class="panel-section active">
     <div id="room-list">
       <p style="text-align:center; color:#999; margin-top: 25px;">Loading chats...</p>
     </div>
   </div>
 
-  <!-- Users Tab (Mobile + PIN Visible) -->
   <div id="section-users" class="panel-section">
     <div class="search-bar">
       <input type="text" id="user-search" placeholder="Search by Name or Mobile..." oninput="renderUsersList()">
@@ -93,7 +96,6 @@
     </div>
   </div>
 
-  <!-- Chat View Iframe -->
   <div id="chat-view">
     <div class="chat-header">
       <button class="back-btn" onclick="closeChat()"><i class="fas fa-arrow-left"></i></button>
@@ -102,8 +104,29 @@
     <iframe id="chat-frame" src=""></iframe>
   </div>
 
+  <!-- Storage Cleanup Modal -->
+  <div id="storage-modal" class="modal-overlay">
+    <div class="modal-content">
+      <h3 style="margin-top:0; color:#075e54;"><i class="fas fa-database"></i> Database & Storage Cleanup</h3>
+      <div class="stats-grid">
+        <div class="stat-card"><span class="stat-num" id="st-msgs">-</span><span class="stat-lbl">Messages</span></div>
+        <div class="stat-card"><span class="stat-num" id="st-media">-</span><span class="stat-lbl">Media Files</span></div>
+        <div class="stat-card"><span class="stat-num" id="st-users">-</span><span class="stat-lbl">Users</span></div>
+      </div>
+
+      <button class="purge-btn" style="background:#ef6c00;" onclick="runPurge(7, true)">🧹 Delete Media Older Than 7 Days</button>
+      <button class="purge-btn" style="background:#e65100;" onclick="runPurge(0, true)">📷 Delete ALL Media Files (Keep Text)</button>
+      <button class="purge-btn" style="background:#c62828;" onclick="runPurge(30, false)">🗑️ Delete Messages & Media > 30 Days</button>
+      <button class="purge-btn" style="background:#7f0000;" onclick="runPurge(0, false)">🌍 Delete ALL Chats From Earth</button>
+
+      <div class="modal-btns">
+        <button class="close-btn" onclick="document.getElementById('storage-modal').style.display='none'">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Widget Modal -->
-  <div id="widget-modal">
+  <div id="widget-modal" class="modal-overlay">
     <div class="modal-content">
       <h3 style="margin-top:0; color:#075e54;">Floating Widget Code</h3>
       <input type="text" id="site-source" placeholder="Website Source (e.g., Blog, Shop)">
@@ -146,7 +169,28 @@
       document.getElementById("section-users").classList.toggle("active", tab === "users");
     };
 
-    // 1. Live Active Rooms
+    // Storage Modal
+    window.openStorageModal = async () => {
+      document.getElementById("storage-modal").style.display = "flex";
+      try {
+        const st = await client.query("messages:getStorageStats", {});
+        document.getElementById("st-msgs").textContent = st.totalMessages;
+        document.getElementById("st-media").textContent = st.totalMediaFiles;
+        document.getElementById("st-users").textContent = st.totalUsers;
+      } catch (e) {}
+    };
+
+    window.runPurge = async (olderThanDays, mediaOnly) => {
+      const msg = mediaOnly
+        ? (olderThanDays > 0 ? `Delete all media files older than ${olderThanDays} days from storage?` : "Delete ALL media files from storage (text will remain)?")
+        : (olderThanDays > 0 ? `Delete all messages & media older than ${olderThanDays} days?` : "⚠️ WARNING: Permanently delete ALL messages & media files across every chat?");
+      if (!confirm(msg)) return;
+
+      const res = await client.mutation("messages:adminPurgeStorage", { olderThanDays, mediaOnly });
+      alert(`Cleanup Done!\nDeleted Messages: ${res.deletedMsgs}\nDeleted Storage Files: ${res.deletedFiles}`);
+      openStorageModal();
+    };
+
     client.onUpdate("messages:getActiveRooms", {}, (rooms) => {
       document.getElementById("chat-count").textContent = rooms.length;
       const roomListDiv = document.getElementById("room-list");
@@ -165,14 +209,13 @@
             <div class="time">${new Date(room.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
             <div class="action-btns">
               <button class="icon-action share-btn" onclick="shareRoom(event, '${room.roomId}')" title="Copy Link"><i class="fas fa-share-alt"></i></button>
-              <button class="icon-action delete-btn" onclick="deleteRoom(event, '${room.roomId}')" title="Delete Room"><i class="fas fa-trash"></i></button>
+              <button class="icon-action delete-btn" onclick="deleteRoom(event, '${room.roomId}')" title="Delete Room & Storage"><i class="fas fa-trash"></i></button>
             </div>
           </div>
         </div>
       `).join("");
     });
 
-    // 2. Live Registered Users (Name, Mobile & PIN)
     client.onUpdate("messages:getAllUsers", {}, (users) => {
       allUsersCache = users || [];
       document.getElementById("user-count").textContent = allUsersCache.length;
@@ -191,9 +234,11 @@
         return;
       }
 
-      listDiv.innerHTML = filtered.map(u => `
+      listDiv.innerHTML = filtered.map(u => {
+        const av = u.avatarUrl ? `<img src="${u.avatarUrl}">` : escapeHtml((u.name || "U").charAt(0));
+        return `
         <div class="room-card" style="cursor:default;">
-          <div class="avatar">${escapeHtml((u.name || "U").charAt(0))}</div>
+          <div class="avatar">${av}</div>
           <div class="room-info">
             <div class="room-name">${escapeHtml(u.name)}</div>
             <div class="mobile-text"><i class="fas fa-phone-alt" style="font-size:11px; color:#128c7e;"></i> ${escapeHtml(u.mobile)}</div>
@@ -207,17 +252,13 @@
             </div>
           </div>
         </div>
-      `).join("");
+      `;
+      }).join("");
     };
 
     window.chatWithRegisteredUser = async (mobile) => {
-      const res = await client.mutation("messages:startDirectChat", {
-        myMobile: mobile,
-        targetMobile: "ADMIN"
-      });
-      if (res.success) {
-        openChat(res.roomId);
-      }
+      const res = await client.mutation("messages:startDirectChat", { myMobile: mobile, targetMobile: "ADMIN" });
+      if (res.success) openChat(res.roomId);
     };
 
     window.deleteRegisteredUser = (userId, name) => {
@@ -251,7 +292,7 @@
 
     window.deleteRoom = (event, roomId) => {
       event.stopPropagation();
-      if (confirm(`Are you sure you want to delete room '${roomId}' and all its messages?`)) {
+      if (confirm(`Permanently delete '${roomId}', all messages, and all stored media files?`)) {
         client.mutation("messages:deleteRoom", { roomId: roomId });
       }
     };
