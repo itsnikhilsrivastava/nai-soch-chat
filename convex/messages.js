@@ -1,5 +1,15 @@
 import { query, mutation } from "./_generated/server";
 
+// सेफ स्टोरेज डिलीट हेल्पर
+async function safeDeleteStorage(ctx, storageId) {
+  if (!storageId) return;
+  try {
+    await ctx.storage.delete(storageId);
+  } catch (e) {
+    // अगर फाइल पहले ही डिलीट हो चुकी हो तो एरर न आए
+  }
+}
+
 // --- MESSAGES ---
 export const getMessages = query({
   handler: async (ctx, args) => {
@@ -53,6 +63,231 @@ export const markMessagesRead = mutation({
     for (const msg of unreadMessages) {
       await ctx.db.patch(msg._id, { isRead: true });
     }
+  },
+});
+
+// --- DELETE SINGLE MESSAGE (DB + STORAGE) ---
+export const deleteMessage = mutation({
+  handler: async (ctx, args) => {
+    const msg = await ctx.db.get(args.messageId);
+    if (!msg) return { success: false, error: "Message already deleted." };
+    if (args.roomId && msg.roomId !== args.roomId) {
+      return { success: false, error: "Invalid room." };
+    }
+    if (msg.storageId) {
+      await safeDeleteStorage(ctx, msg.storageId);
+    }
+    await ctx.db.delete(msg._id);
+    return { success: true };
+  },
+});
+
+// --- CLEAR MEDIA ONLY IN A ROOM (KEEP TEXT) ---
+export const clearRoomMedia = mutation({
+  handler: async (ctx, args) => {
+    const messages = await ctx.db.query("messages")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .collect();
+
+    let cleaned = 0;
+    for (const msg of messages) {
+      if (msg.storageId) {
+        await safeDeleteStorage(ctx, msg.storageId);
+        cleaned++;
+        if (!msg.text || msg.text.trim() === "") {
+          await ctx.db.delete(msg._id);
+        } else {
+          await ctx.db.patch(msg._id, { storageId: undefined, fileType: undefined });
+        }
+      }
+    }
+
+    if (cleaned > 0) {
+      await ctx.db.insert("messages", {
+        roomId: args.roomId,
+        text: `🧹 ${cleaned} media file(s) permanently cleared from storage by ${args.byUser || "User"}.`,
+        sender: "System",
+        timestamp: Date.now(),
+        isRead: true,
+      });
+    }
+    return { success: true, cleaned };
+  },
+});
+
+// --- DELETE FROM EARTH (WIPE ALL MESSAGES + STORAGE) ---
+export const deleteFromEarth = mutation({
+  handler: async (ctx, args) => {
+    const messages = await ctx.db.query("messages")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .collect();
+
+    for (const msg of messages) {
+      if (msg.storageId) {
+        await safeDeleteStorage(ctx, msg.storageId);
+      }
+      await ctx.db.delete(msg._id);
+    }
+
+    if (args.destroyRoom) {
+      const presences = await ctx.db.query("presence")
+        .filter((q) => q.eq(q.field("roomId"), args.roomId))
+        .collect();
+      for (const p of presences) await ctx.db.delete(p._id);
+
+      const setting = await ctx.db.query("roomSettings")
+        .filter((q) => q.eq(q.field("roomId"), args.roomId))
+        .first();
+      if (setting) await ctx.db.delete(setting._id);
+
+      if (args.roomId.startsWith("grp_")) {
+        const grp = await ctx.db.query("groups")
+          .filter((q) => q.eq(q.field("roomId"), args.roomId))
+          .first();
+        if (grp) {
+          if (grp.avatarStorageId) await safeDeleteStorage(ctx, grp.avatarStorageId);
+          await ctx.db.delete(grp._id);
+        }
+      }
+      return { success: true, destroyed: true };
+    } else {
+      await ctx.db.insert("messages", {
+        roomId: args.roomId,
+        text: `🌍 All chat history & media were permanently deleted from Earth by ${args.byUser || "User"}.`,
+        sender: "System",
+        timestamp: Date.now(),
+        isRead: true,
+      });
+      return { success: true, destroyed: false };
+    }
+  },
+});
+
+// --- AUTO-DELETE (DISAPPEARING MESSAGES) SETTINGS ---
+export const getRoomSettings = query({
+  handler: async (ctx, args) => {
+    const setting = await ctx.db.query("roomSettings")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .first();
+    return { ttlMs: setting ? setting.ttlMs : 0 };
+  },
+});
+
+export const setAutoDelete = mutation({
+  handler: async (ctx, args) => {
+    const ttlMs = Number(args.ttlMs) || 0;
+    const existing = await ctx.db.query("roomSettings")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .first();
+
+    if (existing) {
+      await ctx.db.patch(existing._id, { ttlMs, updatedAt: Date.now() });
+    } else {
+      await ctx.db.insert("roomSettings", {
+        roomId: args.roomId,
+        ttlMs,
+        updatedAt: Date.now(),
+      });
+    }
+
+    const labelMap = {
+      0: "Off",
+      3600000: "1 Hour",
+      86400000: "24 Hours",
+      604800000: "7 Days",
+      2592000000: "30 Days",
+    };
+    const label = labelMap[ttlMs] || `${Math.round(ttlMs / 3600000)} Hours`;
+
+    await ctx.db.insert("messages", {
+      roomId: args.roomId,
+      text: `⏱️ Auto-Delete timer set to "${label}" by ${args.byUser || "User"}.`,
+      sender: "System",
+      timestamp: Date.now(),
+      isRead: true,
+    });
+
+    return { success: true, ttlMs };
+  },
+});
+
+export const cleanupExpiredMessages = mutation({
+  handler: async (ctx, args) => {
+    const setting = await ctx.db.query("roomSettings")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .first();
+
+    if (!setting || !setting.ttlMs || setting.ttlMs <= 0) {
+      return { deleted: 0 };
+    }
+
+    const cutoff = Date.now() - setting.ttlMs;
+    const messages = await ctx.db.query("messages")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .collect();
+
+    let deleted = 0;
+    for (const msg of messages) {
+      if (msg.sender !== "System" && msg.timestamp < cutoff) {
+        if (msg.storageId) await safeDeleteStorage(ctx, msg.storageId);
+        await ctx.db.delete(msg._id);
+        deleted++;
+      }
+    }
+    return { deleted };
+  },
+});
+
+// --- ADMIN GLOBAL STORAGE CLEANUP ---
+export const getStorageStats = query({
+  handler: async (ctx) => {
+    const messages = await ctx.db.query("messages").collect();
+    const users = await ctx.db.query("users").collect();
+    const mediaMessages = messages.filter((m) => !!m.storageId).length;
+    return {
+      totalMessages: messages.length,
+      totalMediaFiles: mediaMessages,
+      totalUsers: users.length,
+    };
+  },
+});
+
+export const adminPurgeStorage = mutation({
+  handler: async (ctx, args) => {
+    const days = Number(args.olderThanDays) || 0;
+    const mediaOnly = !!args.mediaOnly;
+    const cutoff = days > 0 ? Date.now() - days * 24 * 60 * 60 * 1000 : Date.now() + 1000;
+
+    const messages = await ctx.db.query("messages").collect();
+    let deletedMsgs = 0;
+    let deletedFiles = 0;
+
+    for (const msg of messages) {
+      if (msg.sender === "System") continue;
+      if (msg.timestamp > cutoff) continue;
+
+      if (mediaOnly) {
+        if (msg.storageId) {
+          await safeDeleteStorage(ctx, msg.storageId);
+          deletedFiles++;
+          if (!msg.text || msg.text.trim() === "") {
+            await ctx.db.delete(msg._id);
+            deletedMsgs++;
+          } else {
+            await ctx.db.patch(msg._id, { storageId: undefined, fileType: undefined });
+          }
+        }
+      } else {
+        if (msg.storageId) {
+          await safeDeleteStorage(ctx, msg.storageId);
+          deletedFiles++;
+        }
+        await ctx.db.delete(msg._id);
+        deletedMsgs++;
+      }
+    }
+
+    return { success: true, deletedMsgs, deletedFiles };
   },
 });
 
@@ -124,23 +359,35 @@ export const getActiveRooms = query({
   },
 });
 
+// अपडेटेड deleteRoom: अब Storage की सारी फाइलें भी डिलीट होंगी
 export const deleteRoom = mutation({
   handler: async (ctx, args) => {
     const messages = await ctx.db.query("messages")
       .filter((q) => q.eq(q.field("roomId"), args.roomId))
       .collect();
-    for (const msg of messages) await ctx.db.delete(msg._id);
+    for (const msg of messages) {
+      if (msg.storageId) await safeDeleteStorage(ctx, msg.storageId);
+      await ctx.db.delete(msg._id);
+    }
 
     const presences = await ctx.db.query("presence")
       .filter((q) => q.eq(q.field("roomId"), args.roomId))
       .collect();
     for (const p of presences) await ctx.db.delete(p._id);
 
+    const setting = await ctx.db.query("roomSettings")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .first();
+    if (setting) await ctx.db.delete(setting._id);
+
     if (args.roomId.startsWith("grp_")) {
       const grp = await ctx.db.query("groups")
         .filter((q) => q.eq(q.field("roomId"), args.roomId))
         .first();
-      if (grp) await ctx.db.delete(grp._id);
+      if (grp) {
+        if (grp.avatarStorageId) await safeDeleteStorage(ctx, grp.avatarStorageId);
+        await ctx.db.delete(grp._id);
+      }
     }
   },
 });
@@ -190,7 +437,7 @@ export const getPresence = query({
   },
 });
 
-// --- USER ACCOUNTS (MOBILE + PIN + PROFILE PHOTO) ---
+// --- USER ACCOUNTS ---
 export const registerUser = mutation({
   handler: async (ctx, args) => {
     const cleanMobile = String(args.mobile || "").replace(/\D/g, "");
@@ -252,6 +499,7 @@ export const loginUser = mutation({
   },
 });
 
+// पुरानी प्रोफाइल फोटो अपने आप स्टोरेज से डिलीट होगी
 export const updateUserAvatar = mutation({
   handler: async (ctx, args) => {
     const cleanMobile = String(args.mobile || "").replace(/\D/g, "");
@@ -260,6 +508,10 @@ export const updateUserAvatar = mutation({
       .first();
 
     if (!user) return { success: false, error: "User not found." };
+
+    if (user.avatarStorageId) {
+      await safeDeleteStorage(ctx, user.avatarStorageId);
+    }
 
     await ctx.db.patch(user._id, { avatarStorageId: args.storageId });
     const avatarUrl = await ctx.storage.getUrl(args.storageId);
@@ -284,6 +536,10 @@ export const getAllUsers = query({
 
 export const deleteUser = mutation({
   handler: async (ctx, args) => {
+    const user = await ctx.db.get(args.userId);
+    if (user && user.avatarStorageId) {
+      await safeDeleteStorage(ctx, user.avatarStorageId);
+    }
     await ctx.db.delete(args.userId);
   },
 });
