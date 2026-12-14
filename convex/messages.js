@@ -1,23 +1,34 @@
 import { query, mutation } from "./_generated/server";
 
-// सेफ स्टोरेज डिलीट हेल्पर
 async function safeDeleteStorage(ctx, storageId) {
   if (!storageId) return;
   try {
     await ctx.storage.delete(storageId);
-  } catch (e) {
-    // अगर फाइल पहले ही डिलीट हो चुकी हो तो एरर न आए
-  }
+  } catch (e) {}
 }
 
-// --- MESSAGES ---
+// --- MESSAGES (Admin sees all; Users don't see deleted/hidden) ---
 export const getMessages = query({
   handler: async (ctx, args) => {
     const messages = await ctx.db.query("messages")
       .filter((q) => q.eq(q.field("roomId"), args.roomId))
       .collect();
+
+    const viewer = args.viewerMobile ? String(args.viewerMobile).replace(/\D/g, "") : "";
+    const isAdmin = !!args.isAdmin;
+
+    const filtered = isAdmin
+      ? messages
+      : messages.filter((msg) => {
+          if (msg.deletedForEveryone) return false;
+          if (viewer && Array.isArray(msg.hiddenFor) && msg.hiddenFor.includes(viewer)) {
+            return false;
+          }
+          return true;
+        });
+
     return Promise.all(
-      messages.map(async (msg) => {
+      filtered.map(async (msg) => {
         let fileUrl = null;
         if (msg.storageId) {
           fileUrl = await ctx.storage.getUrl(msg.storageId);
@@ -66,14 +77,63 @@ export const markMessagesRead = mutation({
   },
 });
 
-// --- DELETE SINGLE MESSAGE (DB + STORAGE) ---
-export const deleteMessage = mutation({
+// --- SOFT DELETE FOR USERS (Stays visible in Admin Panel) ---
+export const deleteMessageForMe = mutation({
   handler: async (ctx, args) => {
     const msg = await ctx.db.get(args.messageId);
-    if (!msg) return { success: false, error: "Message already deleted." };
-    if (args.roomId && msg.roomId !== args.roomId) {
-      return { success: false, error: "Invalid room." };
+    if (!msg) return { success: false };
+    const mob = String(args.userMobile || "").replace(/\D/g, "");
+    const hidden = Array.isArray(msg.hiddenFor) ? msg.hiddenFor : [];
+    if (mob && !hidden.includes(mob)) {
+      await ctx.db.patch(msg._id, { hiddenFor: [...hidden, mob] });
     }
+    return { success: true };
+  },
+});
+
+export const deleteMessageForEveryone = mutation({
+  handler: async (ctx, args) => {
+    const msg = await ctx.db.get(args.messageId);
+    if (!msg) return { success: false, error: "Message not found." };
+
+    const mob = String(args.userMobile || "").replace(/\D/g, "");
+    const isOwner = (msg.senderMobile && msg.senderMobile === mob) || msg.sender === args.userName;
+    if (!isOwner) {
+      return { success: false, error: "You can only delete your own messages for everyone." };
+    }
+
+    await ctx.db.patch(msg._id, {
+      deletedForEveryone: true,
+      deletedAt: Date.now(),
+    });
+    return { success: true };
+  },
+});
+
+export const clearChatForMe = mutation({
+  handler: async (ctx, args) => {
+    const mob = String(args.userMobile || "").replace(/\D/g, "");
+    if (!mob) return { success: false };
+
+    const messages = await ctx.db.query("messages")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .collect();
+
+    for (const msg of messages) {
+      const hidden = Array.isArray(msg.hiddenFor) ? msg.hiddenFor : [];
+      if (!hidden.includes(mob)) {
+        await ctx.db.patch(msg._id, { hiddenFor: [...hidden, mob] });
+      }
+    }
+    return { success: true };
+  },
+});
+
+// --- ADMIN FINAL HARD DELETE (DB + STORAGE) ---
+export const adminHardDeleteMessage = mutation({
+  handler: async (ctx, args) => {
+    const msg = await ctx.db.get(args.messageId);
+    if (!msg) return { success: false };
     if (msg.storageId) {
       await safeDeleteStorage(ctx, msg.storageId);
     }
@@ -82,88 +142,7 @@ export const deleteMessage = mutation({
   },
 });
 
-// --- CLEAR MEDIA ONLY IN A ROOM (KEEP TEXT) ---
-export const clearRoomMedia = mutation({
-  handler: async (ctx, args) => {
-    const messages = await ctx.db.query("messages")
-      .filter((q) => q.eq(q.field("roomId"), args.roomId))
-      .collect();
-
-    let cleaned = 0;
-    for (const msg of messages) {
-      if (msg.storageId) {
-        await safeDeleteStorage(ctx, msg.storageId);
-        cleaned++;
-        if (!msg.text || msg.text.trim() === "") {
-          await ctx.db.delete(msg._id);
-        } else {
-          await ctx.db.patch(msg._id, { storageId: undefined, fileType: undefined });
-        }
-      }
-    }
-
-    if (cleaned > 0) {
-      await ctx.db.insert("messages", {
-        roomId: args.roomId,
-        text: `🧹 ${cleaned} media file(s) permanently cleared from storage by ${args.byUser || "User"}.`,
-        sender: "System",
-        timestamp: Date.now(),
-        isRead: true,
-      });
-    }
-    return { success: true, cleaned };
-  },
-});
-
-// --- DELETE FROM EARTH (WIPE ALL MESSAGES + STORAGE) ---
-export const deleteFromEarth = mutation({
-  handler: async (ctx, args) => {
-    const messages = await ctx.db.query("messages")
-      .filter((q) => q.eq(q.field("roomId"), args.roomId))
-      .collect();
-
-    for (const msg of messages) {
-      if (msg.storageId) {
-        await safeDeleteStorage(ctx, msg.storageId);
-      }
-      await ctx.db.delete(msg._id);
-    }
-
-    if (args.destroyRoom) {
-      const presences = await ctx.db.query("presence")
-        .filter((q) => q.eq(q.field("roomId"), args.roomId))
-        .collect();
-      for (const p of presences) await ctx.db.delete(p._id);
-
-      const setting = await ctx.db.query("roomSettings")
-        .filter((q) => q.eq(q.field("roomId"), args.roomId))
-        .first();
-      if (setting) await ctx.db.delete(setting._id);
-
-      if (args.roomId.startsWith("grp_")) {
-        const grp = await ctx.db.query("groups")
-          .filter((q) => q.eq(q.field("roomId"), args.roomId))
-          .first();
-        if (grp) {
-          if (grp.avatarStorageId) await safeDeleteStorage(ctx, grp.avatarStorageId);
-          await ctx.db.delete(grp._id);
-        }
-      }
-      return { success: true, destroyed: true };
-    } else {
-      await ctx.db.insert("messages", {
-        roomId: args.roomId,
-        text: `🌍 All chat history & media were permanently deleted from Earth by ${args.byUser || "User"}.`,
-        sender: "System",
-        timestamp: Date.now(),
-        isRead: true,
-      });
-      return { success: true, destroyed: false };
-    }
-  },
-});
-
-// --- AUTO-DELETE (DISAPPEARING MESSAGES) SETTINGS ---
+// --- AUTO-DELETE (DISAPPEARING MESSAGES) ---
 export const getRoomSettings = query({
   handler: async (ctx, args) => {
     const setting = await ctx.db.query("roomSettings")
@@ -346,6 +325,7 @@ export const getActiveRooms = query({
           else if (msg.fileType === "image") preview = "📷 Photo";
           else preview = "New message";
         }
+        if (msg.deletedForEveryone) preview = "🗑️ [Deleted by user] " + preview;
 
         rooms[msg.roomId] = {
           roomId: msg.roomId,
@@ -359,7 +339,6 @@ export const getActiveRooms = query({
   },
 });
 
-// अपडेटेड deleteRoom: अब Storage की सारी फाइलें भी डिलीट होंगी
 export const deleteRoom = mutation({
   handler: async (ctx, args) => {
     const messages = await ctx.db.query("messages")
@@ -499,7 +478,6 @@ export const loginUser = mutation({
   },
 });
 
-// पुरानी प्रोफाइल फोटो अपने आप स्टोरेज से डिलीट होगी
 export const updateUserAvatar = mutation({
   handler: async (ctx, args) => {
     const cleanMobile = String(args.mobile || "").replace(/\D/g, "");
@@ -719,6 +697,9 @@ export const getUserChats = query({
     const chats = {};
 
     for (const msg of messages) {
+      if (msg.deletedForEveryone) continue;
+      if (Array.isArray(msg.hiddenFor) && msg.hiddenFor.includes(myMob)) continue;
+
       let isMine = false;
       let isGroup = false;
       let otherMobile = "";
