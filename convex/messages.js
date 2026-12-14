@@ -1,16 +1,27 @@
 import { query, mutation } from "./_generated/server";
 
-// सेफ स्टोरेज डिलीट हेल्पर
-async function safeDeleteStorage(ctx, storageId) {
+// सेफ स्टोरेज डिलीट (केवल तभी डिलीट करेगा जब किसी और फॉरवर्डेड मैसेज में वही फाइल न हो)
+async function safeDeleteStorage(ctx, storageId, excludeMsgId = null) {
+  if (!storageId) return;
+  try {
+    const others = await ctx.db.query("messages")
+      .filter((q) => q.eq(q.field("storageId"), storageId))
+      .collect();
+    const stillUsed = others.some((m) => m._id !== excludeMsgId);
+    if (!stillUsed) {
+      await ctx.storage.delete(storageId);
+    }
+  } catch (e) {}
+}
+
+async function forceDeleteStorage(ctx, storageId) {
   if (!storageId) return;
   try {
     await ctx.storage.delete(storageId);
-  } catch (e) {
-    // फाइल पहले ही डिलीट हो चुकी हो तो एरर न आए
-  }
+  } catch (e) {}
 }
 
-// --- REAL-TIME USER SESSION WATCHER (ADMIN DELETE DETECTION) ---
+// --- REAL-TIME USER SESSION WATCHER ---
 export const watchUser = query({
   handler: async (ctx, args) => {
     const cleanMobile = String(args.mobile || "").replace(/\D/g, "");
@@ -40,9 +51,39 @@ export const watchUser = query({
       user: {
         name: user.name,
         mobile: user.mobile,
+        bio: user.bio || "Hey there! I am using Next Signal.",
         avatarUrl,
       },
     };
+  },
+});
+
+export const updateUserLastSeen = mutation({
+  handler: async (ctx, args) => {
+    const cleanMobile = String(args.mobile || "").replace(/\D/g, "");
+    if (!cleanMobile) return;
+    const user = await ctx.db.query("users")
+      .filter((q) => q.eq(q.field("mobile"), cleanMobile))
+      .first();
+    if (user) {
+      await ctx.db.patch(user._id, { lastSeen: Date.now() });
+    }
+  },
+});
+
+export const updateUserProfile = mutation({
+  handler: async (ctx, args) => {
+    const cleanMobile = String(args.mobile || "").replace(/\D/g, "");
+    const user = await ctx.db.query("users")
+      .filter((q) => q.eq(q.field("mobile"), cleanMobile))
+      .first();
+    if (!user) return { success: false, error: "User not found." };
+
+    const newName = String(args.name || user.name).trim() || user.name;
+    const newBio = String(args.bio ?? user.bio ?? "").trim().slice(0, 140);
+    await ctx.db.patch(user._id, { name: newName, bio: newBio });
+
+    return { success: true, name: newName, bio: newBio };
   },
 });
 
@@ -69,7 +110,7 @@ export const getMessages = query({
     return Promise.all(
       filtered.map(async (msg) => {
         let fileUrl = null;
-        if (msg.storageId) {
+        if (msg.storageId && !msg.viewOnceOpened) {
           fileUrl = await ctx.storage.getUrl(msg.storageId);
         }
         return { ...msg, fileUrl };
@@ -86,15 +127,113 @@ export const sendMessage = mutation({
   handler: async (ctx, args) => {
     await ctx.db.insert("messages", {
       roomId: args.roomId,
-      text: args.text,
+      text: args.text || "",
       sender: args.sender,
       senderMobile: args.senderMobile || "",
       timestamp: Date.now(),
       storageId: args.storageId,
       fileType: args.fileType,
+      fileName: args.fileName || "",
+      isViewOnce: !!args.isViewOnce,
+      viewOnceOpened: false,
+      replyTo: args.replyTo || undefined,
+      forwarded: !!args.forwarded,
+      poll: args.poll || undefined,
+      reactions: [],
+      isEdited: false,
       isRead: false,
       limit: args.limit,
     });
+  },
+});
+
+// --- MESSAGE EDIT, REACTIONS, VIEW ONCE, POLL ---
+export const editMessage = mutation({
+  handler: async (ctx, args) => {
+    const msg = await ctx.db.get(args.messageId);
+    if (!msg) return { success: false, error: "Message not found." };
+    const mob = String(args.userMobile || "").replace(/\D/g, "");
+    const isOwner = (msg.senderMobile && msg.senderMobile === mob) || msg.sender === args.userName;
+    if (!isOwner) return { success: false, error: "You can only edit your own messages." };
+
+    const newText = String(args.text || "").trim();
+    if (!newText) return { success: false, error: "Message cannot be empty." };
+
+    await ctx.db.patch(msg._id, { text: newText, isEdited: true });
+    return { success: true };
+  },
+});
+
+export const toggleReaction = mutation({
+  handler: async (ctx, args) => {
+    const msg = await ctx.db.get(args.messageId);
+    if (!msg) return { success: false };
+
+    const mob = String(args.userMobile || "").replace(/\D/g, "");
+    const emoji = String(args.emoji || "").trim();
+    if (!mob || !emoji) return { success: false };
+
+    const current = Array.isArray(msg.reactions) ? [...msg.reactions] : [];
+    const idx = current.findIndex((r) => r.mobile === mob);
+
+    if (idx >= 0) {
+      if (current[idx].emoji === emoji) {
+        current.splice(idx, 1);
+      } else {
+        current[idx] = { mobile: mob, emoji };
+      }
+    } else {
+      current.push({ mobile: mob, emoji });
+    }
+
+    await ctx.db.patch(msg._id, { reactions: current });
+    return { success: true };
+  },
+});
+
+export const consumeViewOnce = mutation({
+  handler: async (ctx, args) => {
+    const msg = await ctx.db.get(args.messageId);
+    if (!msg || !msg.isViewOnce || msg.viewOnceOpened) return { success: true };
+
+    if (msg.storageId) {
+      await safeDeleteStorage(ctx, msg.storageId, msg._id);
+    }
+    await ctx.db.patch(msg._id, {
+      viewOnceOpened: true,
+      storageId: undefined,
+    });
+    return { success: true };
+  },
+});
+
+export const votePoll = mutation({
+  handler: async (ctx, args) => {
+    const msg = await ctx.db.get(args.messageId);
+    if (!msg || !msg.poll || !Array.isArray(msg.poll.options)) return { success: false };
+
+    const mob = String(args.userMobile || "").replace(/\D/g, "");
+    const optIdx = Number(args.optionIndex);
+    if (!mob || isNaN(optIdx) || optIdx < 0 || optIdx >= msg.poll.options.length) {
+      return { success: false };
+    }
+
+    const updatedOptions = msg.poll.options.map((opt, idx) => {
+      const votes = Array.isArray(opt.votes) ? opt.votes.filter((v) => v !== mob) : [];
+      if (idx === optIdx) {
+        const hadVotedThis = Array.isArray(opt.votes) && opt.votes.includes(mob);
+        if (!hadVotedThis) votes.push(mob);
+      }
+      return { text: opt.text, votes };
+    });
+
+    await ctx.db.patch(msg._id, {
+      poll: {
+        question: msg.poll.question,
+        options: updatedOptions,
+      },
+    });
+    return { success: true };
   },
 });
 
@@ -116,7 +255,115 @@ export const markMessagesRead = mutation({
   },
 });
 
-// --- SOFT DELETE (USER SIDE ONLY; ADMIN PANEL KEEPS ALL RECORDS) ---
+// --- STORIES / STATUS (24-HOUR AUTO EXPIRY + VIEWS + STORAGE CLEANUP) ---
+export const postStory = mutation({
+  handler: async (ctx, args) => {
+    const mob = String(args.userMobile || "").replace(/\D/g, "");
+    if (!mob) return { success: false, error: "Invalid user." };
+
+    const now = Date.now();
+    const expiresAt = now + 24 * 60 * 60 * 1000;
+
+    await ctx.db.insert("stories", {
+      userMobile: mob,
+      userName: String(args.userName || mob).trim(),
+      type: args.type || "text", // 'text' | 'image' | 'video'
+      text: String(args.text || "").trim(),
+      bgColor: args.bgColor || "#075e54",
+      caption: String(args.caption || "").trim(),
+      storageId: args.storageId || undefined,
+      views: [],
+      createdAt: now,
+      expiresAt,
+    });
+
+    return { success: true };
+  },
+});
+
+export const getStories = query({
+  handler: async (ctx) => {
+    const now = Date.now();
+    const allStories = await ctx.db.query("stories").order("desc").collect();
+    const active = allStories.filter((s) => s.expiresAt > now);
+
+    const users = await ctx.db.query("users").collect();
+    const userAvatarMap = {};
+    for (const u of users) {
+      if (u.avatarStorageId) {
+        userAvatarMap[u.mobile] = await ctx.storage.getUrl(u.avatarStorageId);
+      }
+    }
+
+    return Promise.all(
+      active.map(async (s) => {
+        let mediaUrl = null;
+        if (s.storageId) {
+          mediaUrl = await ctx.storage.getUrl(s.storageId);
+        }
+        return {
+          ...s,
+          mediaUrl,
+          userAvatarUrl: userAvatarMap[s.userMobile] || null,
+        };
+      })
+    );
+  },
+});
+
+export const cleanupExpiredStories = mutation({
+  handler: async (ctx) => {
+    const now = Date.now();
+    const allStories = await ctx.db.query("stories").collect();
+    let cleaned = 0;
+    for (const s of allStories) {
+      if (s.expiresAt <= now) {
+        if (s.storageId) await forceDeleteStorage(ctx, s.storageId);
+        await ctx.db.delete(s._id);
+        cleaned++;
+      }
+    }
+    return { cleaned };
+  },
+});
+
+export const viewStory = mutation({
+  handler: async (ctx, args) => {
+    const story = await ctx.db.get(args.storyId);
+    if (!story) return { success: false };
+
+    const viewerMob = String(args.viewerMobile || "").replace(/\D/g, "");
+    if (!viewerMob || viewerMob === story.userMobile) return { success: true };
+
+    const views = Array.isArray(story.views) ? story.views : [];
+    if (!views.some((v) => v.mobile === viewerMob)) {
+      await ctx.db.patch(story._id, {
+        views: [...views, { mobile: viewerMob, name: args.viewerName || viewerMob, seenAt: Date.now() }],
+      });
+    }
+    return { success: true };
+  },
+});
+
+export const deleteStory = mutation({
+  handler: async (ctx, args) => {
+    const story = await ctx.db.get(args.storyId);
+    if (!story) return { success: false };
+
+    const reqMob = String(args.userMobile || "").replace(/\D/g, "");
+    if (!args.isAdmin && story.userMobile !== reqMob) {
+      return { success: false, error: "Unauthorized." };
+    }
+
+    if (story.storageId) {
+      await forceDeleteStorage(ctx, story.storageId);
+    }
+    await ctx.db.delete(story._id);
+    return { success: true };
+  },
+});
+
+// --- SOFT DELETE (USER SIDE) & ADMIN HARD DELETE ---
 export const deleteMessageForMe = mutation({
   handler: async (ctx, args) => {
     const msg = await ctx.db.get(args.messageId);
@@ -168,20 +415,19 @@ export const clearChatForMe = mutation({
   },
 });
 
-// --- ADMIN FINAL HARD DELETE (DB + STORAGE PERMANENT REMOVAL) ---
 export const adminHardDeleteMessage = mutation({
   handler: async (ctx, args) => {
     const msg = await ctx.db.get(args.messageId);
     if (!msg) return { success: false };
     if (msg.storageId) {
-      await safeDeleteStorage(ctx, msg.storageId);
+      await safeDeleteStorage(ctx, msg.storageId, msg._id);
     }
     await ctx.db.delete(msg._id);
     return { success: true };
   },
 });
 
-// --- AUTO-DELETE (DISAPPEARING MESSAGES) SETTINGS ---
+// --- AUTO-DELETE SETTINGS ---
 export const getRoomSettings = query({
   handler: async (ctx, args) => {
     const setting = await ctx.db.query("roomSettings")
@@ -247,7 +493,7 @@ export const cleanupExpiredMessages = mutation({
     let deleted = 0;
     for (const msg of messages) {
       if (msg.sender !== "System" && msg.timestamp < cutoff) {
-        if (msg.storageId) await safeDeleteStorage(ctx, msg.storageId);
+        if (msg.storageId) await safeDeleteStorage(ctx, msg.storageId, msg._id);
         await ctx.db.delete(msg._id);
         deleted++;
       }
@@ -261,11 +507,14 @@ export const getStorageStats = query({
   handler: async (ctx) => {
     const messages = await ctx.db.query("messages").collect();
     const users = await ctx.db.query("users").collect();
+    const stories = await ctx.db.query("stories").collect();
     const mediaMessages = messages.filter((m) => !!m.storageId).length;
+    const storyMedia = stories.filter((s) => !!s.storageId).length;
     return {
       totalMessages: messages.length,
-      totalMediaFiles: mediaMessages,
+      totalMediaFiles: mediaMessages + storyMedia,
       totalUsers: users.length,
+      totalStories: stories.length,
     };
   },
 });
@@ -286,22 +535,35 @@ export const adminPurgeStorage = mutation({
 
       if (mediaOnly) {
         if (msg.storageId) {
-          await safeDeleteStorage(ctx, msg.storageId);
+          await forceDeleteStorage(ctx, msg.storageId);
           deletedFiles++;
           if (!msg.text || msg.text.trim() === "") {
             await ctx.db.delete(msg._id);
             deletedMsgs++;
           } else {
-            await ctx.db.patch(msg._id, { storageId: undefined, fileType: undefined });
+            await ctx.db.patch(msg._id, { storageId: undefined, fileType: undefined, fileName: undefined });
           }
         }
       } else {
         if (msg.storageId) {
-          await safeDeleteStorage(ctx, msg.storageId);
+          await forceDeleteStorage(ctx, msg.storageId);
           deletedFiles++;
         }
         await ctx.db.delete(msg._id);
         deletedMsgs++;
+      }
+    }
+
+    // एक्सपायर्ड स्टोरीज भी साफ करें
+    const now = Date.now();
+    const stories = await ctx.db.query("stories").collect();
+    for (const s of stories) {
+      if (s.expiresAt <= now || (days === 0 && !mediaOnly)) {
+        if (s.storageId) {
+          await forceDeleteStorage(ctx, s.storageId);
+          deletedFiles++;
+        }
+        await ctx.db.delete(s._id);
       }
     }
 
@@ -358,10 +620,13 @@ export const getActiveRooms = query({
         }
 
         let preview = msg.text;
-        if (!preview) {
+        if (msg.poll) preview = `📊 Poll: ${msg.poll.question}`;
+        else if (msg.isViewOnce) preview = "1️⃣ View Once Photo";
+        else if (!preview) {
           if (msg.fileType === "audio") preview = "🎤 Voice Message";
           else if (msg.fileType === "video") preview = "🎥 Video";
           else if (msg.fileType === "image") preview = "📷 Photo";
+          else if (msg.fileType === "file") preview = `📄 ${msg.fileName || "Document"}`;
           else preview = "New message";
         }
         if (msg.deletedForEveryone) {
@@ -386,7 +651,7 @@ export const deleteRoom = mutation({
       .filter((q) => q.eq(q.field("roomId"), args.roomId))
       .collect();
     for (const msg of messages) {
-      if (msg.storageId) await safeDeleteStorage(ctx, msg.storageId);
+      if (msg.storageId) await safeDeleteStorage(ctx, msg.storageId, msg._id);
       await ctx.db.delete(msg._id);
     }
 
@@ -405,7 +670,7 @@ export const deleteRoom = mutation({
         .filter((q) => q.eq(q.field("roomId"), args.roomId))
         .first();
       if (grp) {
-        if (grp.avatarStorageId) await safeDeleteStorage(ctx, grp.avatarStorageId);
+        if (grp.avatarStorageId) await forceDeleteStorage(ctx, grp.avatarStorageId);
         await ctx.db.delete(grp._id);
       }
     }
@@ -480,16 +745,19 @@ export const registerUser = mutation({
     }
 
     const finalName = cleanName || cleanMobile;
+    const defaultBio = "Hey there! I am using Next Signal.";
     await ctx.db.insert("users", {
       name: finalName,
       mobile: cleanMobile,
       pin: cleanPin,
+      bio: defaultBio,
       avatarStorageId: null,
       createdAt: Date.now(),
       lastLogin: Date.now(),
+      lastSeen: Date.now(),
     });
 
-    return { success: true, user: { name: finalName, mobile: cleanMobile, avatarUrl: null } };
+    return { success: true, user: { name: finalName, mobile: cleanMobile, bio: defaultBio, avatarUrl: null } };
   },
 });
 
@@ -509,13 +777,21 @@ export const loginUser = mutation({
       return { success: false, error: "Incorrect PIN. Please try again." };
     }
 
-    await ctx.db.patch(user._id, { lastLogin: Date.now() });
+    await ctx.db.patch(user._id, { lastLogin: Date.now(), lastSeen: Date.now() });
     let avatarUrl = null;
     if (user.avatarStorageId) {
       avatarUrl = await ctx.storage.getUrl(user.avatarStorageId);
     }
 
-    return { success: true, user: { name: user.name, mobile: user.mobile, avatarUrl } };
+    return {
+      success: true,
+      user: {
+        name: user.name,
+        mobile: user.mobile,
+        bio: user.bio || "Hey there! I am using Next Signal.",
+        avatarUrl,
+      },
+    };
   },
 });
 
@@ -529,7 +805,7 @@ export const updateUserAvatar = mutation({
     if (!user) return { success: false, error: "User not found." };
 
     if (user.avatarStorageId) {
-      await safeDeleteStorage(ctx, user.avatarStorageId);
+      await forceDeleteStorage(ctx, user.avatarStorageId);
     }
 
     await ctx.db.patch(user._id, { avatarStorageId: args.storageId });
@@ -556,8 +832,18 @@ export const getAllUsers = query({
 export const deleteUser = mutation({
   handler: async (ctx, args) => {
     const user = await ctx.db.get(args.userId);
-    if (user && user.avatarStorageId) {
-      await safeDeleteStorage(ctx, user.avatarStorageId);
+    if (user) {
+      if (user.avatarStorageId) {
+        await forceDeleteStorage(ctx, user.avatarStorageId);
+      }
+      // यूज़र की स्टोरीज भी हटाएं
+      const stories = await ctx.db.query("stories")
+        .filter((q) => q.eq(q.field("userMobile"), user.mobile))
+        .collect();
+      for (const s of stories) {
+        if (s.storageId) await forceDeleteStorage(ctx, s.storageId);
+        await ctx.db.delete(s._id);
+      }
     }
     await ctx.db.delete(args.userId);
   },
@@ -570,10 +856,13 @@ export const startDirectChat = mutation({
     let roomId = "";
     let chatTitle = "";
     let avatarUrl = null;
+    let otherBio = "";
+    let otherLastSeen = 0;
 
     if (args.targetMobile === "ADMIN") {
       roomId = `admin_${myMob}`;
       chatTitle = "Admin Support";
+      otherBio = "Official Support Team";
     } else {
       const targetMob = String(args.targetMobile || "").replace(/\D/g, "");
       if (targetMob === myMob) {
@@ -590,6 +879,8 @@ export const startDirectChat = mutation({
       const pair = [myMob, targetMob].sort();
       roomId = `dm_${pair[0]}_${pair[1]}`;
       chatTitle = targetUser.name;
+      otherBio = targetUser.bio || "Hey there! I am using Next Signal.";
+      otherLastSeen = targetUser.lastSeen || targetUser.lastLogin || 0;
       if (targetUser.avatarStorageId) {
         avatarUrl = await ctx.storage.getUrl(targetUser.avatarStorageId);
       }
@@ -609,7 +900,7 @@ export const startDirectChat = mutation({
       });
     }
 
-    return { success: true, roomId, chatTitle, avatarUrl };
+    return { success: true, roomId, chatTitle, avatarUrl, otherBio, otherLastSeen };
   },
 });
 
@@ -718,7 +1009,12 @@ export const getUserChats = query({
     for (const u of users) {
       let avatarUrl = null;
       if (u.avatarStorageId) avatarUrl = await ctx.storage.getUrl(u.avatarStorageId);
-      userMap[u.mobile] = { name: u.name, avatarUrl };
+      userMap[u.mobile] = {
+        name: u.name,
+        avatarUrl,
+        bio: u.bio || "Hey there! I am using Next Signal.",
+        lastSeen: u.lastSeen || u.lastLogin || 0,
+      };
     }
 
     const groupMap = {};
@@ -746,19 +1042,25 @@ export const getUserChats = query({
       let otherMobile = "";
       let displayName = "";
       let avatarUrl = null;
+      let otherBio = "";
+      let otherLastSeen = 0;
       let members = [];
 
       if (msg.roomId === `admin_${myMob}`) {
         isMine = true;
         otherMobile = "ADMIN";
         displayName = "Admin Support";
+        otherBio = "Official Support Team";
       } else if (msg.roomId.startsWith("dm_")) {
         const parts = msg.roomId.split("_");
         if (parts[1] === myMob || parts[2] === myMob) {
           isMine = true;
           otherMobile = parts[1] === myMob ? parts[2] : parts[1];
-          displayName = userMap[otherMobile]?.name || otherMobile;
-          avatarUrl = userMap[otherMobile]?.avatarUrl || null;
+          const info = userMap[otherMobile];
+          displayName = info?.name || otherMobile;
+          avatarUrl = info?.avatarUrl || null;
+          otherBio = info?.bio || "";
+          otherLastSeen = info?.lastSeen || 0;
         }
       } else if (msg.roomId.startsWith("grp_") && groupMap[msg.roomId]) {
         isMine = true;
@@ -773,10 +1075,13 @@ export const getUserChats = query({
 
       if (!chats[msg.roomId]) {
         let preview = msg.text;
-        if (!preview) {
+        if (msg.poll) preview = `📊 Poll: ${msg.poll.question}`;
+        else if (msg.isViewOnce) preview = msg.viewOnceOpened ? "⭕ Opened" : "1️⃣ Photo (View Once)";
+        else if (!preview) {
           if (msg.fileType === "audio") preview = "🎤 Voice Message";
           else if (msg.fileType === "video") preview = "🎥 Video";
           else if (msg.fileType === "image") preview = "📷 Photo";
+          else if (msg.fileType === "file") preview = `📄 ${msg.fileName || "Document"}`;
           else preview = "New message";
         }
         chats[msg.roomId] = {
@@ -786,6 +1091,8 @@ export const getUserChats = query({
           members,
           displayName,
           avatarUrl,
+          otherBio,
+          otherLastSeen,
           lastMessage: preview,
           timestamp: msg.timestamp,
           unreadCount: 0,
