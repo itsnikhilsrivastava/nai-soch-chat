@@ -1,1196 +1,766 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Next Signal</title>
-  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-  <script src="https://notificationservices.vercel.app/sdk.js" data-site="nextsignal" data-mode="direct" data-auto-prompt="false"></script>
-  <style>
-    :root {
-      --primary: #075e54;
-      --secondary: #128c7e;
-      --accent: #25d366;
-      --danger: #d32f2f;
-      --bg: #efeae2;
-      --msg-me: #dcf8c6;
-      --msg-other: #ffffff;
-      --muted: #667781;
-    }
-
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-    body {
-      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-      margin: 0; padding: 0; background-color: #f0f2f5;
-      height: 100dvh; width: 100vw; position: fixed; overflow: hidden;
-      display: flex; flex-direction: column;
-    }
-
-    .screen { display: none; width: 100%; height: 100%; flex-direction: column; position: absolute; top: 0; left: 0; }
-    .screen.active { display: flex; }
-
-    /* Auth / PIN Lock Screen */
-    #auth-screen { background: linear-gradient(160deg, var(--primary) 0%, var(--secondary) 100%); justify-content: center; align-items: center; padding: 20px; z-index: 100; }
-    .auth-card { background: white; width: 100%; max-width: 360px; border-radius: 16px; padding: 26px 22px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); text-align: center; }
-    .auth-logo { width: 64px; height: 64px; background: var(--primary); color: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 28px; margin: 0 auto 12px; overflow: hidden; }
-    .auth-logo img { width: 100%; height: 100%; object-fit: cover; }
-    .auth-card h2 { margin: 0 0 6px; color: var(--primary); font-size: 22px; }
-    .auth-sub { margin: 0 0 18px; color: #666; font-size: 13px; }
-
-    .auth-tabs { display: flex; background: #f0f2f5; border-radius: 10px; padding: 4px; margin-bottom: 16px; }
-    .auth-tab { flex: 1; padding: 9px; border: none; background: transparent; border-radius: 8px; font-weight: 600; color: #555; cursor: pointer; font-size: 14px; }
-    .auth-tab.active { background: white; color: var(--primary); box-shadow: 0 2px 5px rgba(0,0,0,0.08); }
-
-    .input-field { width: 100%; padding: 12px 14px; margin-bottom: 12px; border: 1.5px solid #d9d9d9; border-radius: 10px; font-size: 15px; outline: none; font-family: inherit; }
-    .input-field:focus { border-color: var(--secondary); }
-    .pin-input { text-align: center; letter-spacing: 8px; font-size: 22px; font-weight: bold; }
-
-    .primary-btn { width: 100%; padding: 13px; background: var(--secondary); color: white; border: none; border-radius: 10px; font-size: 16px; font-weight: bold; cursor: pointer; margin-top: 4px; }
-    .primary-btn:disabled { opacity: 0.6; cursor: not-allowed; }
-    .link-btn { background: none; border: none; color: var(--secondary); font-size: 13px; font-weight: 600; margin-top: 14px; cursor: pointer; text-decoration: underline; }
-    .auth-error { color: var(--danger); font-size: 13px; margin-bottom: 10px; min-height: 18px; font-weight: 500; }
-
-    /* Home Screen */
-    #home-screen { background: white; }
-    .header { background: var(--primary); color: white; padding: 11px 14px; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 2px 4px rgba(0,0,0,0.15); z-index: 10; }
-    .header-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    .my-dp-wrap { position: relative; width: 42px; height: 42px; border-radius: 50%; background: rgba(255,255,255,0.2); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
-    .my-dp-img { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; display: none; }
-    .my-dp-letter { font-weight: bold; font-size: 17px; color: white; text-transform: uppercase; }
-    .dp-cam-badge { position: absolute; bottom: -2px; right: -2px; width: 17px; height: 17px; border-radius: 50%; background: var(--accent); color: white; font-size: 9px; display: flex; align-items: center; justify-content: center; border: 1.5px solid var(--primary); }
-
-    .header-title { font-size: 17px; font-weight: bold; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .header-sub { font-size: 12px; opacity: 0.85; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .header-actions { display: flex; gap: 6px; flex-shrink: 0; }
-    .hdr-btn { background: rgba(255,255,255,0.15); color: white; border: none; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 15px; }
-
-    .pinned-support { display: flex; align-items: center; padding: 12px 15px; background: #e8f5e9; border-bottom: 1px solid #d7ead9; cursor: pointer; }
-    .chat-list { flex: 1; overflow-y: auto; background: white; }
-    .chat-item { display: flex; align-items: center; padding: 13px 15px; border-bottom: 1px solid #f0f0f0; cursor: pointer; }
-    .chat-item:active { background: #f5f5f5; }
-    .avatar { width: 46px; height: 46px; border-radius: 50%; background: var(--secondary); color: white; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 18px; margin-right: 13px; flex-shrink: 0; text-transform: uppercase; overflow: hidden; }
-    .avatar img { width: 100%; height: 100%; object-fit: cover; }
-    .chat-info { flex: 1; min-width: 0; }
-    .chat-row-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
-    .chat-name { font-weight: 600; font-size: 15px; color: #111; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .chat-time { font-size: 11px; color: #888; flex-shrink: 0; margin-left: 8px; }
-    .chat-row-bottom { display: flex; justify-content: space-between; align-items: center; }
-    .chat-preview { font-size: 13px; color: #666; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .unread-badge { background: var(--accent); color: white; font-size: 11px; font-weight: bold; min-width: 20px; height: 20px; border-radius: 10px; display: flex; align-items: center; justify-content: center; padding: 0 6px; margin-left: 8px; }
-
-    .fab { position: absolute; bottom: 22px; right: 20px; width: 58px; height: 58px; border-radius: 50%; background: var(--accent); color: white; border: none; font-size: 24px; box-shadow: 0 4px 12px rgba(0,0,0,0.25); display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 20; }
-
-    /* Chat Screen */
-    #chat-screen { background: var(--bg); }
-    .chat-avatar-sm { width: 38px; height: 38px; border-radius: 50%; background: rgba(255,255,255,0.2); color: white; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 16px; text-transform: uppercase; overflow: hidden; flex-shrink: 0; }
-    .chat-avatar-sm img { width: 100%; height: 100%; object-fit: cover; }
-    .status-line { font-size: 12px; display: flex; align-items: center; gap: 5px; opacity: 0.9; }
-    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #9e9e9e; }
-    .auto-del-banner { display: none; background: #fff8e1; color: #795548; font-size: 11.5px; text-align: center; padding: 5px 10px; border-bottom: 1px solid #ffe082; font-weight: 600; }
-
-    .chat-container { flex: 1; padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; background-image: url('https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e7-911d-60d70fcded21.png'); background-repeat: repeat; scroll-behavior: smooth; }
-    .message { max-width: 85%; padding: 8px 11px; border-radius: 9px; box-shadow: 0 1px 1px rgba(0,0,0,0.1); word-wrap: break-word; }
-    .msg-me { background: var(--msg-me); align-self: flex-end; border-top-right-radius: 0; }
-    .msg-other { background: var(--msg-other); align-self: flex-start; border-top-left-radius: 0; }
-    .msg-system { align-self: center; background: #e1f5fe; color: #0277bd; font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 12px; text-align: center; max-width: 90%; }
-    .sender-name { font-size: 11px; font-weight: bold; color: var(--primary); margin-bottom: 3px; display: block; }
-    .msg-text { font-size: 15px; line-height: 1.4; color: #111; display: block; }
-    .chat-link { color: #027eb5; text-decoration: underline; word-break: break-all; }
-    .msg-media { max-width: 100%; max-height: 240px; border-radius: 6px; margin: 4px 0; display: block; cursor: pointer; object-fit: cover; }
-    .msg-audio { width: 225px; max-width: 100%; height: 38px; margin: 4px 0; display: block; }
-    .msg-footer { display: flex; justify-content: flex-end; align-items: center; margin-top: 3px; gap: 7px; }
-    .timestamp { font-size: 10px; color: var(--muted); }
-    .ticks { font-size: 11px; color: #999; }
-    .ticks.read { color: #34B7F1; }
-    .msg-action-btn { background: none; border: none; color: var(--muted); cursor: pointer; padding: 0; font-size: 12px; opacity: 0.65; }
-    .msg-del-btn:hover, .msg-del-btn:active { color: var(--danger); opacity: 1; }
-
-    .typing-indicator { font-size: 12px; color: var(--secondary); font-style: italic; padding: 4px 15px; display: none; background: var(--bg); font-weight: 600; }
-
-    /* Input & Voice Bar */
-    .input-area { display: flex; padding: 8px 10px; background: #f0f0f0; align-items: center; gap: 8px; }
-    .input-wrapper { flex: 1; display: flex; align-items: center; background: white; border-radius: 24px; padding: 0 14px; }
-    .input-wrapper textarea { flex: 1; padding: 11px 0; border: none; outline: none; font-size: 15px; background: transparent; resize: none; max-height: 95px; font-family: inherit; }
-    .icon-btn { background: none; border: none; color: var(--muted); font-size: 20px; padding: 8px; cursor: pointer; }
-    .send-btn { background: var(--secondary); color: white; width: 45px; height: 45px; border-radius: 50%; display: flex; justify-content: center; align-items: center; border: none; cursor: pointer; font-size: 18px; flex-shrink: 0; }
-
-    .record-bar { display: none; flex: 1; align-items: center; justify-content: space-between; background: white; border-radius: 24px; padding: 6px 14px; }
-    .rec-status { display: flex; align-items: center; gap: 8px; font-weight: bold; color: var(--danger); font-size: 14px; }
-    .rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: blink 1s infinite; }
-    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
-    .rec-cancel-btn { background: #ffebee; color: var(--danger); border: none; width: 34px; height: 34px; border-radius: 50%; cursor: pointer; font-size: 15px; }
-
-    /* Modals */
-    .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.58); z-index: 500; justify-content: center; align-items: center; padding: 18px; }
-    .modal-box { background: white; width: 100%; max-width: 360px; border-radius: 14px; padding: 20px; max-height: 90dvh; overflow-y: auto; }
-    .modal-box h3 { margin: 0 0 12px; color: var(--primary); font-size: 18px; }
-    .modal-actions { display: flex; gap: 10px; margin-top: 12px; }
-    .modal-actions button { flex: 1; padding: 11px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; }
-    .btn-cancel { background: #e0e0e0; color: #333; }
-    .btn-ok { background: var(--secondary); color: white; }
-
-    /* Delete Settings Modal Controls */
-    .setting-block { background: #f8f9fa; border: 1px solid #e6e6e6; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
-    .setting-label { font-size: 13px; font-weight: bold; color: #333; margin-bottom: 8px; display: block; }
-    .ttl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-    .ttl-btn { padding: 8px 4px; border: 1.5px solid #ccc; background: white; border-radius: 8px; font-size: 12px; font-weight: 600; color: #444; cursor: pointer; }
-    .ttl-btn.active { border-color: var(--secondary); background: #e0f2f1; color: var(--primary); }
-
-    .danger-btn { width: 100%; padding: 11px 12px; border: none; border-radius: 9px; font-size: 14px; font-weight: bold; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 8px; }
-    .btn-media-clear { background: #fff3e0; color: #e65100; border: 1px solid #ffcc80; }
-    .btn-earth { background: #d32f2f; color: white; }
-    .btn-destroy { background: #4a0000; color: white; }
-
-    .grp-photo-picker { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; cursor: pointer; background: #f5f7f9; padding: 10px; border-radius: 10px; border: 1px dashed #bbb; }
-    .grp-photo-preview { width: 46px; height: 46px; border-radius: 50%; background: var(--secondary); color: white; display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; }
-    .grp-photo-preview img { width: 100%; height: 100%; object-fit: cover; }
-
-    #image-modal { display: none; position: fixed; z-index: 3000; inset: 0; background: rgba(0,0,0,0.92); justify-content: center; align-items: center; }
-    #modal-img { max-width: 95%; max-height: 82%; border-radius: 8px; }
-    .close-img { position: absolute; top: 18px; right: 24px; color: white; font-size: 36px; cursor: pointer; }
-
-    .toast { display: none; position: fixed; top: 14px; left: 50%; transform: translateX(-50%); background: #222; color: white; padding: 10px 18px; border-radius: 20px; font-size: 13px; z-index: 4000; text-align: center; max-width: 90%; }
-  </style>
-</head>
-<body>
-
-  <div id="toast" class="toast"></div>
-  <input type="file" id="profile-dp-input" accept="image/*" style="display: none;">
-  <input type="file" id="group-dp-input" accept="image/*" style="display: none;">
-
-  <!-- Full Screen Image Preview -->
-  <div id="image-modal" onclick="closeImageModal()">
-    <span class="close-img">&times;</span>
-    <img id="modal-img" src="">
-  </div>
-
-  <!-- 1. AUTH & PIN LOCK SCREEN -->
-  <div id="auth-screen" class="screen active">
-    <div class="auth-card">
-      <div class="auth-logo" id="auth-logo"><i class="fas fa-comments"></i></div>
-
-      <div id="pin-lock-view" style="display: none;">
-        <h2 id="lock-user-name">Welcome Back</h2>
-        <p class="auth-sub" id="lock-user-mobile">+91 XXXXXXXXXX</p>
-        <div class="auth-error" id="lock-error"></div>
-        <input type="password" id="unlock-pin" class="input-field pin-input" inputmode="numeric" maxlength="6" placeholder="••••" onkeypress="if(event.key==='Enter') unlockWithPin()">
-        <button class="primary-btn" id="unlock-btn" onclick="unlockWithPin()">Unlock Chat</button>
-        <button class="link-btn" onclick="switchToFullAuth()">Switch Account / Register New</button>
-      </div>
-
-      <div id="full-auth-view">
-        <h2>Next Signal</h2>
-        <p class="auth-sub">Create your account or login with PIN</p>
-        <div class="auth-tabs">
-          <button class="auth-tab active" id="tab-register" onclick="switchAuthTab('register')">Create Account</button>
-          <button class="auth-tab" id="tab-login" onclick="switchAuthTab('login')">Login</button>
-        </div>
-
-        <div class="auth-error" id="auth-error"></div>
-
-        <div id="register-form">
-          <input type="text" id="reg-name" class="input-field" placeholder="Your Name">
-          <input type="tel" id="reg-mobile" class="input-field" inputmode="numeric" maxlength="12" placeholder="Mobile Number (10 digits)">
-          <input type="password" id="reg-pin" class="input-field pin-input" inputmode="numeric" maxlength="6" placeholder="Set PIN">
-          <button class="primary-btn" id="reg-btn" onclick="handleRegister()">Create Account</button>
-        </div>
-
-        <div id="login-form" style="display: none;">
-          <input type="tel" id="login-mobile" class="input-field" inputmode="numeric" maxlength="12" placeholder="Mobile Number">
-          <input type="password" id="login-pin" class="input-field pin-input" inputmode="numeric" maxlength="6" placeholder="Enter PIN" onkeypress="if(event.key==='Enter') handleLogin()">
-          <button class="primary-btn" id="login-btn" onclick="handleLogin()">Login</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- 2. HOME SCREEN -->
-  <div id="home-screen" class="screen">
-    <div class="header">
-      <div class="header-left">
-        <div class="my-dp-wrap" onclick="document.getElementById('profile-dp-input').click()" title="Change Profile Photo">
-          <img id="my-dp-img" class="my-dp-img" src="">
-          <span id="my-dp-letter" class="my-dp-letter">U</span>
-          <span class="dp-cam-badge"><i class="fas fa-camera"></i></span>
-        </div>
-        <div style="min-width:0;">
-          <span class="header-title">Next Signal</span>
-          <span class="header-sub" id="home-user-info">User</span>
-        </div>
-      </div>
-      <div class="header-actions">
-        <button class="hdr-btn" onclick="openNewChatModal('group')" title="Create Group"><i class="fas fa-users"></i></button>
-        <button class="hdr-btn" onclick="lockApp()" title="Lock with PIN"><i class="fas fa-lock"></i></button>
-        <button class="hdr-btn" onclick="logoutAccount()" title="Switch Account"><i class="fas fa-sign-out-alt"></i></button>
-      </div>
-    </div>
-
-    <div class="pinned-support" onclick="startChatWithAdmin()">
-      <div class="avatar" style="background: var(--primary);"><i class="fas fa-headset"></i></div>
-      <div class="chat-info">
-        <div class="chat-name" style="color: var(--primary);">Admin Support</div>
-        <div class="chat-preview">Tap to message Admin directly</div>
-      </div>
-      <i class="fas fa-chevron-right" style="color: var(--primary);"></i>
-    </div>
-
-    <div class="chat-list" id="user-chat-list">
-      <p style="text-align:center; color:#999; margin-top: 30px; font-size: 14px;">Loading your chats...</p>
-    </div>
-
-    <button class="fab" onclick="openNewChatModal('direct')" title="New Chat or Group"><i class="fas fa-comment-medical"></i></button>
-  </div>
-
-  <!-- 3. ACTIVE CHAT SCREEN -->
-  <div id="chat-screen" class="screen">
-    <div class="header">
-      <div class="header-left">
-        <button class="hdr-btn" onclick="goBackHome()" style="background:none; width:32px;"><i class="fas fa-arrow-left"></i></button>
-        <div class="chat-avatar-sm" id="active-chat-avatar">U</div>
-        <div style="min-width:0;">
-          <span class="header-title" id="active-chat-title" style="font-size:16px;">Chat</span>
-          <span class="status-line">
-            <span class="status-dot" id="status-dot"></span>
-            <span id="status-text">Offline</span>
-          </span>
-        </div>
-      </div>
-      <div class="header-actions">
-        <button class="hdr-btn" id="add-member-btn" style="display:none;" onclick="openAddMemberModal()" title="Add Member"><i class="fas fa-user-plus"></i></button>
-        <button class="hdr-btn" onclick="openDeleteSettingsModal()" title="Delete & Storage Settings"><i class="fas fa-cog"></i></button>
-      </div>
-    </div>
-
-    <!-- Auto-Delete Indicator Banner -->
-    <div id="auto-del-banner" class="auto-del-banner"></div>
-
-    <div class="chat-container" id="chat-box"></div>
-    <div id="typing-indicator" class="typing-indicator">Someone is typing...</div>
-
-    <!-- Input & Voice Recording Area -->
-    <div class="input-area">
-      <input type="file" id="file-input" accept="image/*,video/*" style="display: none;">
-      <button class="icon-btn" id="camera-btn" title="Send Photo/Video"><i class="fas fa-camera"></i></button>
-
-      <div class="input-wrapper" id="text-input-wrapper">
-        <textarea id="message-input" rows="1" placeholder="Type a message..." oninput="handleTyping(this)" onkeypress="handleSendKey(event)"></textarea>
-      </div>
-
-      <div class="record-bar" id="record-bar">
-        <div class="rec-status">
-          <span class="rec-dot"></span>
-          <span id="rec-timer">00:00</span>
-        </div>
-        <button class="rec-cancel-btn" onclick="cancelVoiceRecording()" title="Cancel"><i class="fas fa-trash"></i></button>
-      </div>
-
-      <button class="send-btn" id="action-btn" onclick="handleActionClick()">
-        <i class="fas fa-microphone" id="action-icon"></i>
-      </button>
-    </div>
-  </div>
-
-  <!-- DELETE & STORAGE SETTINGS MODAL -->
-  <div id="delete-settings-modal" class="modal-overlay">
-    <div class="modal-box">
-      <h3><i class="fas fa-shield-alt"></i> Delete & Storage Settings</h3>
-
-      <div class="setting-block">
-        <span class="setting-label"><i class="fas fa-clock"></i> Auto-Delete Old Messages (DB + Storage)</span>
-        <div class="ttl-grid">
-          <button class="ttl-btn" data-ttl="0" onclick="applyAutoDelete(0)">Off</button>
-          <button class="ttl-btn" data-ttl="3600000" onclick="applyAutoDelete(3600000)">1 Hour</button>
-          <button class="ttl-btn" data-ttl="86400000" onclick="applyAutoDelete(86400000)">24 Hours</button>
-          <button class="ttl-btn" data-ttl="604800000" onclick="applyAutoDelete(604800000)">7 Days</button>
-          <button class="ttl-btn" data-ttl="2592000000" onclick="applyAutoDelete(2592000000)">30 Days</button>
-        </div>
-      </div>
-
-      <div class="setting-block">
-        <span class="setting-label"><i class="fas fa-hdd"></i> Instant Cleanup Actions</span>
-        <button class="danger-btn btn-media-clear" onclick="handleClearMediaOnly()">
-          <i class="fas fa-photo-video"></i> Clear Media Only (Keep Text)
-        </button>
-        <button class="danger-btn btn-earth" onclick="handleDeleteFromEarth(false)">
-          <i class="fas fa-globe-americas"></i> Delete from Earth (Wipe All)
-        </button>
-        <button class="danger-btn btn-destroy" onclick="handleDeleteFromEarth(true)">
-          <i class="fas fa-skull-crossbones"></i> Destroy Entire Chat Forever
-        </button>
-      </div>
-
-      <button class="primary-btn" style="background:#555;" onclick="closeDeleteSettingsModal()">Close</button>
-    </div>
-  </div>
-
-  <!-- New Chat / Create Group Modal -->
-  <div id="new-chat-modal" class="modal-overlay">
-    <div class="modal-box">
-      <div class="auth-tabs" style="margin-bottom: 14px;">
-        <button class="auth-tab active" id="modal-tab-direct" onclick="switchModalTab('direct')">Direct Chat</button>
-        <button class="auth-tab" id="modal-tab-group" onclick="switchModalTab('group')">Create Group</button>
-      </div>
-
-      <div id="direct-chat-panel">
-        <p style="font-size:13px; color:#666; margin:0 0 10px;">Enter registered mobile number:</p>
-        <input type="tel" id="target-mobile-input" class="input-field" inputmode="numeric" maxlength="12" placeholder="Mobile Number">
-        <div class="auth-error" id="new-chat-error"></div>
-        <div class="modal-actions">
-          <button class="btn-cancel" onclick="closeNewChatModal()">Cancel</button>
-          <button class="btn-ok" onclick="startChatByMobile()">Start Chat</button>
-        </div>
-      </div>
-
-      <div id="create-group-panel" style="display:none;">
-        <div class="grp-photo-picker" onclick="document.getElementById('group-dp-input').click()">
-          <div class="grp-photo-preview" id="grp-photo-preview"><i class="fas fa-camera"></i></div>
-          <div style="font-size:13px; color:#444;">
-            <b>Group Photo (Optional)</b><br>
-            <span style="font-size:11px; color:#777;">Tap to select photo</span>
-          </div>
-        </div>
-        <input type="text" id="group-name-input" class="input-field" placeholder="Group Name (e.g., Friends)">
-        <textarea id="group-members-input" class="input-field" rows="3" placeholder="Add member mobile numbers separated by comma&#10;Example: 9876543210, 9123456789"></textarea>
-        <div class="auth-error" id="new-group-error"></div>
-        <div class="modal-actions">
-          <button class="btn-cancel" onclick="closeNewChatModal()">Cancel</button>
-          <button class="btn-ok" id="create-grp-btn" onclick="handleCreateGroup()">Create Group</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Add Group Member Modal -->
-  <div id="add-member-modal" class="modal-overlay">
-    <div class="modal-box">
-      <h3>Add Member to Group</h3>
-      <p style="font-size:13px; color:#666; margin:0 0 10px;">Enter registered mobile number of the person to add:</p>
-      <input type="tel" id="add-member-mobile" class="input-field" inputmode="numeric" maxlength="12" placeholder="Mobile Number">
-      <div class="auth-error" id="add-member-error"></div>
-      <div class="modal-actions">
-        <button class="btn-cancel" onclick="closeAddMemberModal()">Cancel</button>
-        <button class="btn-ok" onclick="confirmAddMember()">Add</button>
-      </div>
-    </div>
-  </div>
-
-  <script type="module">
-    import { ConvexClient } from "https://esm.sh/convex/browser";
-    const CONVEX_URL = "https://beloved-hare-920.convex.cloud";
-    const client = new ConvexClient(CONVEX_URL);
-
-    const PUSH_SITE_ID = "nextsignal";
-    const PUSH_API_KEY = "ns_5b93cbb481d914901212272003a3ec65";
-    const PUSH_ENDPOINT = "https://notificationservices.vercel.app/api/send-user";
-
-    let currentUser = null;
-    let chatCache = {};
-    let activeRoomId = "";
-    let activeIsGroup = false;
-    let activeTitle = "";
-    let activeTargets = [];
-    let currentRoomTtl = 0;
-
-    let unsubChatList = null;
-    let unsubMessages = null;
-    let unsubPresence = null;
-    let unsubSettings = null;
-    let heartbeatTimer = null;
-    let typingTimeout = null;
-    let lastMessageCount = 0;
-
-    let mediaRecorder = null;
-    let audioChunks = [];
-    let audioStream = null;
-    let isRecording = false;
-    let recordTimerInterval = null;
-    let recordSeconds = 0;
-    let pendingGroupFile = null;
-
-    const notifSound = new Audio("https://actions.google.com/sounds/v1/alarms/beep_short.ogg");
-
-    async function sendPushToTargets(senderLabel, messageText) {
-      for (const targetMob of activeTargets) {
-        if (!targetMob || targetMob === currentUser.mobile) continue;
-        try {
-          fetch(PUSH_ENDPOINT, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              site_id: PUSH_SITE_ID,
-              api_key: PUSH_API_KEY,
-              to_user_id: targetMob,
-              title: senderLabel,
-              body: messageText,
-              url: window.location.origin + "/app.html"
-            })
-          });
-        } catch (e) {}
-      }
-    }
-
-    function init() {
-      const savedMobile = localStorage.getItem("app_user_mobile");
-      const savedName = localStorage.getItem("app_user_name");
-      const savedAvatar = localStorage.getItem("app_user_avatar");
-
-      const authLogo = document.getElementById("auth-logo");
-      authLogo.innerHTML = savedAvatar ? `<img src="${savedAvatar}" alt="DP">` : `<i class="fas fa-comments"></i>`;
-
-      if (savedMobile) {
-        document.getElementById("pin-lock-view").style.display = "block";
-        document.getElementById("full-auth-view").style.display = "none";
-        document.getElementById("lock-user-name").textContent = savedName || "Welcome Back";
-        document.getElementById("lock-user-mobile").textContent = savedMobile;
-      } else {
-        document.getElementById("pin-lock-view").style.display = "none";
-        document.getElementById("full-auth-view").style.display = "block";
-      }
-    }
-
-    // --- AUTH ---
-    window.switchAuthTab = (tab) => {
-      document.getElementById("auth-error").textContent = "";
-      document.getElementById("tab-register").classList.toggle("active", tab === "register");
-      document.getElementById("tab-login").classList.toggle("active", tab === "login");
-      document.getElementById("register-form").style.display = tab === "register" ? "block" : "none";
-      document.getElementById("login-form").style.display = tab === "login" ? "block" : "none";
-    };
-
-    window.switchToFullAuth = () => {
-      document.getElementById("pin-lock-view").style.display = "none";
-      document.getElementById("full-auth-view").style.display = "block";
-      document.getElementById("lock-error").textContent = "";
-      document.getElementById("unlock-pin").value = "";
-    };
-
-    window.handleRegister = async () => {
-      const name = document.getElementById("reg-name").value.trim();
-      const mobile = document.getElementById("reg-mobile").value.trim();
-      const pin = document.getElementById("reg-pin").value.trim();
-      const errEl = document.getElementById("auth-error");
-      const btn = document.getElementById("reg-btn");
-
-      errEl.textContent = "";
-      if (!name || !mobile || !pin) { errEl.textContent = "Please fill all fields."; return; }
-
-      btn.disabled = true; btn.textContent = "Creating...";
-      try {
-        const res = await client.mutation("messages:registerUser", { name, mobile, pin });
-        if (res.success) completeLogin(res.user);
-        else errEl.textContent = res.error;
-      } catch (e) { errEl.textContent = "Connection error."; }
-      finally { btn.disabled = false; btn.textContent = "Create Account"; }
-    };
-
-    window.handleLogin = async () => {
-      const mobile = document.getElementById("login-mobile").value.trim();
-      const pin = document.getElementById("login-pin").value.trim();
-      const errEl = document.getElementById("auth-error");
-      const btn = document.getElementById("login-btn");
-
-      errEl.textContent = "";
-      if (!mobile || !pin) { errEl.textContent = "Enter mobile number and PIN."; return; }
-
-      btn.disabled = true; btn.textContent = "Verifying...";
-      try {
-        const res = await client.mutation("messages:loginUser", { mobile, pin });
-        if (res.success) completeLogin(res.user);
-        else errEl.textContent = res.error;
-      } catch (e) { errEl.textContent = "Connection error."; }
-      finally { btn.disabled = false; btn.textContent = "Login"; }
-    };
-
-    window.unlockWithPin = async () => {
-      const mobile = localStorage.getItem("app_user_mobile");
-      const pin = document.getElementById("unlock-pin").value.trim();
-      const errEl = document.getElementById("lock-error");
-      const btn = document.getElementById("unlock-btn");
-
-      errEl.textContent = "";
-      if (!pin) { errEl.textContent = "Please enter your PIN."; return; }
-
-      btn.disabled = true; btn.textContent = "Unlocking...";
-      try {
-        const res = await client.mutation("messages:loginUser", { mobile, pin });
-        if (res.success) {
-          document.getElementById("unlock-pin").value = "";
-          completeLogin(res.user);
-        } else errEl.textContent = res.error;
-      } catch (e) { errEl.textContent = "Connection error."; }
-      finally { btn.disabled = false; btn.textContent = "Unlock Chat"; }
-    };
-
-    function updateMyDpUI() {
-      const img = document.getElementById("my-dp-img");
-      const letter = document.getElementById("my-dp-letter");
-      if (currentUser && currentUser.avatarUrl) {
-        img.src = currentUser.avatarUrl;
-        img.style.display = "block";
-        letter.style.display = "none";
-      } else {
-        img.style.display = "none";
-        letter.style.display = "block";
-        letter.textContent = currentUser ? currentUser.name.charAt(0).toUpperCase() : "U";
-      }
-    }
-
-    function completeLogin(user) {
-      currentUser = user;
-      localStorage.setItem("app_user_mobile", user.mobile);
-      localStorage.setItem("app_user_name", user.name);
-      if (user.avatarUrl) localStorage.setItem("app_user_avatar", user.avatarUrl);
-      else localStorage.removeItem("app_user_avatar");
-
-      document.getElementById("home-user-info").textContent = `${user.name} (${user.mobile})`;
-      updateMyDpUI();
-
-      try { if (window.NSPush && window.NSPush.setUser) window.NSPush.setUser(user.mobile, PUSH_API_KEY); } catch (e) {}
-      try { if (window.AndroidPush && window.AndroidPush.registerUser) window.AndroidPush.registerUser(PUSH_SITE_ID, user.mobile, PUSH_API_KEY); } catch (e) {}
-
-      showScreen("home-screen");
-      subscribeChatList();
-    }
-
-    document.getElementById("profile-dp-input").addEventListener("change", async (e) => {
-      const file = e.target.files[0];
-      if (!file || !currentUser) return;
-      showToast("Uploading profile photo...");
-      try {
-        const postUrl = await client.mutation("messages:generateUploadUrl");
-        const res = await fetch(postUrl, { method: "POST", headers: { "Content-Type": file.type }, body: file });
-        const { storageId } = await res.json();
-        const upd = await client.mutation("messages:updateUserAvatar", { mobile: currentUser.mobile, storageId });
-        if (upd.success) {
-          currentUser.avatarUrl = upd.avatarUrl;
-          localStorage.setItem("app_user_avatar", upd.avatarUrl);
-          updateMyDpUI();
-          showToast("Profile photo updated!");
-        }
-      } catch (err) {
-        showToast("Failed to update photo.");
-      } finally {
-        e.target.value = "";
-      }
-    });
-
-    document.getElementById("group-dp-input").addEventListener("change", (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      pendingGroupFile = file;
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        document.getElementById("grp-photo-preview").innerHTML = `<img src="${ev.target.result}">`;
-      };
-      reader.readAsDataURL(file);
-    });
-
-    window.lockApp = () => {
-      cleanupActiveChat();
-      if (unsubChatList) { unsubChatList(); unsubChatList = null; }
-      init();
-      showScreen("auth-screen");
-    };
-
-    window.logoutAccount = () => {
-      if (confirm("Remove saved account from this device?")) {
-        cleanupActiveChat();
-        if (unsubChatList) { unsubChatList(); unsubChatList = null; }
-        localStorage.removeItem("app_user_mobile");
-        localStorage.removeItem("app_user_name");
-        localStorage.removeItem("app_user_avatar");
-        try { if (window.AndroidPush && window.AndroidPush.unregisterUser) window.AndroidPush.unregisterUser(); } catch (e) {}
-        currentUser = null;
-        init();
-        showScreen("auth-screen");
-      }
-    };
-
-    function showScreen(id) {
-      document.querySelectorAll(".screen").forEach((s) => s.classList.remove("active"));
-      document.getElementById(id).classList.add("active");
-    }
-
-    // --- CHAT LIST ---
-    function subscribeChatList() {
-      if (unsubChatList) unsubChatList();
-      unsubChatList = client.onUpdate(
-        "messages:getUserChats",
-        { mobile: currentUser.mobile, name: currentUser.name },
-        (chats) => {
-          chatCache = {};
-          const listEl = document.getElementById("user-chat-list");
-          if (!chats || chats.length === 0) {
-            listEl.innerHTML = `<p style="text-align:center; color:#888; margin-top:40px; font-size:14px;">No chats yet.<br>Tap the green button below to start a chat or create a group.</p>`;
-            return;
+import { query, mutation } from "./_generated/server";
+
+// सेफ स्टोरेज डिलीट हेल्पर
+async function safeDeleteStorage(ctx, storageId) {
+  if (!storageId) return;
+  try {
+    await ctx.storage.delete(storageId);
+  } catch (e) {
+    // फाइल पहले ही डिलीट हो चुकी हो तो एरर न आए
+  }
+}
+
+// --- MESSAGES ---
+export const getMessages = query({
+  handler: async (ctx, args) => {
+    const messages = await ctx.db.query("messages")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .collect();
+
+    const viewer = args.viewerMobile ? String(args.viewerMobile).replace(/\D/g, "") : "";
+    const isAdmin = !!args.isAdmin;
+
+    const filtered = isAdmin
+      ? messages
+      : messages.filter((msg) => {
+          if (msg.deletedForEveryone) return false;
+          if (viewer && Array.isArray(msg.hiddenFor) && msg.hiddenFor.includes(viewer)) {
+            return false;
           }
-
-          listEl.innerHTML = chats.map((c) => {
-            chatCache[c.roomId] = c;
-            if (activeRoomId === c.roomId && c.isGroup) activeTargets = c.members || [];
-
-            const safeTitle = escapeHtml(c.displayName);
-            let avatarHTML = safeTitle.charAt(0);
-            if (c.avatarUrl) avatarHTML = `<img src="${c.avatarUrl}">`;
-            else if (c.otherMobile === "ADMIN") avatarHTML = `<i class="fas fa-headset"></i>`;
-            else if (c.isGroup) avatarHTML = `<i class="fas fa-users"></i>`;
-
-            const badge = c.unreadCount > 0 ? `<span class="unread-badge">${c.unreadCount}</span>` : "";
-            return `
-              <div class="chat-item" onclick="openChatById('${c.roomId}')">
-                <div class="avatar">${avatarHTML}</div>
-                <div class="chat-info">
-                  <div class="chat-row-top">
-                    <span class="chat-name">${safeTitle}</span>
-                    <span class="chat-time">${formatTime(c.timestamp)}</span>
-                  </div>
-                  <div class="chat-row-bottom">
-                    <span class="chat-preview">${escapeHtml(c.lastMessage)}</span>
-                    ${badge}
-                  </div>
-                </div>
-              </div>
-            `;
-          }).join("");
-        }
-      );
-    }
-
-    // --- NEW CHAT / GROUP ---
-    window.openNewChatModal = (tab) => {
-      document.getElementById("target-mobile-input").value = "";
-      document.getElementById("new-chat-error").textContent = "";
-      document.getElementById("group-name-input").value = "";
-      document.getElementById("group-members-input").value = "";
-      document.getElementById("new-group-error").textContent = "";
-      pendingGroupFile = null;
-      document.getElementById("grp-photo-preview").innerHTML = `<i class="fas fa-camera"></i>`;
-      document.getElementById("group-dp-input").value = "";
-      switchModalTab(tab || "direct");
-      document.getElementById("new-chat-modal").style.display = "flex";
-    };
-
-    window.switchModalTab = (tab) => {
-      document.getElementById("modal-tab-direct").classList.toggle("active", tab === "direct");
-      document.getElementById("modal-tab-group").classList.toggle("active", tab === "group");
-      document.getElementById("direct-chat-panel").style.display = tab === "direct" ? "block" : "none";
-      document.getElementById("create-group-panel").style.display = tab === "group" ? "block" : "none";
-    };
-
-    window.closeNewChatModal = () => {
-      document.getElementById("new-chat-modal").style.display = "none";
-    };
-
-    window.startChatWithAdmin = async () => {
-      const res = await client.mutation("messages:startDirectChat", { myMobile: currentUser.mobile, targetMobile: "ADMIN" });
-      if (res.success) {
-        openChatRoom({ roomId: res.roomId, displayName: "Admin Support", isGroup: false, otherMobile: "ADMIN", avatarUrl: null });
-      }
-    };
-
-    window.startChatByMobile = async () => {
-      const target = document.getElementById("target-mobile-input").value.trim();
-      const errEl = document.getElementById("new-chat-error");
-      errEl.textContent = "";
-      if (!target) { errEl.textContent = "Please enter a mobile number."; return; }
-
-      const res = await client.mutation("messages:startDirectChat", { myMobile: currentUser.mobile, targetMobile: target });
-      if (res.success) {
-        closeNewChatModal();
-        openChatRoom({ roomId: res.roomId, displayName: res.chatTitle, isGroup: false, otherMobile: target, avatarUrl: res.avatarUrl });
-      } else {
-        errEl.textContent = res.error;
-      }
-    };
-
-    window.handleCreateGroup = async () => {
-      const name = document.getElementById("group-name-input").value.trim();
-      const rawMembers = document.getElementById("group-members-input").value.trim();
-      const errEl = document.getElementById("new-group-error");
-      const btn = document.getElementById("create-grp-btn");
-      errEl.textContent = "";
-      if (!name) { errEl.textContent = "Please enter a group name."; return; }
-
-      btn.disabled = true; btn.textContent = "Creating...";
-      try {
-        let avatarStorageId = undefined;
-        if (pendingGroupFile) {
-          const postUrl = await client.mutation("messages:generateUploadUrl");
-          const upRes = await fetch(postUrl, { method: "POST", headers: { "Content-Type": pendingGroupFile.type }, body: pendingGroupFile });
-          const upJson = await upRes.json();
-          avatarStorageId = upJson.storageId;
-        }
-
-        const memberMobiles = rawMembers ? rawMembers.split(/[\s,]+/).filter(Boolean) : [];
-        const res = await client.mutation("messages:createGroup", {
-          name, creatorMobile: currentUser.mobile, creatorName: currentUser.name, memberMobiles, avatarStorageId,
+          return true;
         });
 
-        if (res.success) {
-          closeNewChatModal();
-          openChatRoom({ roomId: res.roomId, displayName: res.groupName, isGroup: true, members: res.members, avatarUrl: res.avatarUrl });
-        } else errEl.textContent = res.error;
-      } catch (e) { errEl.textContent = "Could not create group."; }
-      finally { btn.disabled = false; btn.textContent = "Create Group"; }
-    };
+    return Promise.all(
+      filtered.map(async (msg) => {
+        let fileUrl = null;
+        if (msg.storageId) {
+          fileUrl = await ctx.storage.getUrl(msg.storageId);
+        }
+        return { ...msg, fileUrl };
+      })
+    );
+  },
+});
 
-    // --- ADD GROUP MEMBER ---
-    window.openAddMemberModal = () => {
-      document.getElementById("add-member-mobile").value = "";
-      document.getElementById("add-member-error").textContent = "";
-      document.getElementById("add-member-modal").style.display = "flex";
-    };
+export const generateUploadUrl = mutation(async (ctx) => {
+  return await ctx.storage.generateUploadUrl();
+});
 
-    window.closeAddMemberModal = () => {
-      document.getElementById("add-member-modal").style.display = "none";
-    };
+export const sendMessage = mutation({
+  handler: async (ctx, args) => {
+    await ctx.db.insert("messages", {
+      roomId: args.roomId,
+      text: args.text,
+      sender: args.sender,
+      senderMobile: args.senderMobile || "",
+      timestamp: Date.now(),
+      storageId: args.storageId,
+      fileType: args.fileType,
+      isRead: false,
+      limit: args.limit,
+    });
+  },
+});
 
-    window.confirmAddMember = async () => {
-      const mobile = document.getElementById("add-member-mobile").value.trim();
-      const errEl = document.getElementById("add-member-error");
-      errEl.textContent = "";
-      if (!mobile) { errEl.textContent = "Enter mobile number."; return; }
+export const markMessagesRead = mutation({
+  handler: async (ctx, args) => {
+    const unreadMessages = await ctx.db.query("messages")
+      .filter((q) =>
+        q.and(
+          q.eq(q.field("roomId"), args.roomId),
+          q.neq(q.field("sender"), args.user),
+          q.neq(q.field("isRead"), true)
+        )
+      )
+      .collect();
 
-      const res = await client.mutation("messages:addGroupMember", { roomId: activeRoomId, mobile, addedBy: currentUser.name });
-      if (res.success) {
-        activeTargets = res.members || activeTargets;
-        closeAddMemberModal();
-        showToast(`${res.memberName} added!`);
-      } else errEl.textContent = res.error;
-    };
+    for (const msg of unreadMessages) {
+      await ctx.db.patch(msg._id, { isRead: true });
+    }
+  },
+});
 
-    // --- DELETE & STORAGE SETTINGS ---
-    window.openDeleteSettingsModal = () => {
-      updateTtlButtonsUI(currentRoomTtl);
-      document.getElementById("delete-settings-modal").style.display = "flex";
-    };
+// --- SOFT DELETE (USER SIDE ONLY; ADMIN PANEL KEEPS ALL RECORDS) ---
+export const deleteMessageForMe = mutation({
+  handler: async (ctx, args) => {
+    const msg = await ctx.db.get(args.messageId);
+    if (!msg) return { success: false };
+    const mob = String(args.userMobile || "").replace(/\D/g, "");
+    const hidden = Array.isArray(msg.hiddenFor) ? msg.hiddenFor : [];
+    if (mob && !hidden.includes(mob)) {
+      await ctx.db.patch(msg._id, { hiddenFor: [...hidden, mob] });
+    }
+    return { success: true };
+  },
+});
 
-    window.closeDeleteSettingsModal = () => {
-      document.getElementById("delete-settings-modal").style.display = "none";
-    };
+export const deleteMessageForEveryone = mutation({
+  handler: async (ctx, args) => {
+    const msg = await ctx.db.get(args.messageId);
+    if (!msg) return { success: false, error: "Message not found." };
 
-    function updateTtlButtonsUI(ttlMs) {
-      document.querySelectorAll(".ttl-btn").forEach((b) => {
-        b.classList.toggle("active", Number(b.getAttribute("data-ttl")) === Number(ttlMs));
-      });
-      const banner = document.getElementById("auto-del-banner");
-      const labels = { 3600000: "1 Hour", 86400000: "24 Hours", 604800000: "7 Days", 2592000000: "30 Days" };
-      if (ttlMs > 0 && labels[ttlMs]) {
-        banner.innerHTML = `<i class="fas fa-clock"></i> Auto-Delete ON: Messages & media vanish after ${labels[ttlMs]}`;
-        banner.style.display = "block";
-      } else {
-        banner.style.display = "none";
-      }
+    const mob = String(args.userMobile || "").replace(/\D/g, "");
+    const isOwner = (msg.senderMobile && msg.senderMobile === mob) || msg.sender === args.userName;
+    if (!isOwner) {
+      return { success: false, error: "You can only delete your own messages for everyone." };
     }
 
-    window.applyAutoDelete = async (ttlMs) => {
-      if (!activeRoomId) return;
-      await client.mutation("messages:setAutoDelete", {
-        roomId: activeRoomId,
+    await ctx.db.patch(msg._id, {
+      deletedForEveryone: true,
+      deletedAt: Date.now(),
+    });
+    return { success: true };
+  },
+});
+
+export const clearChatForMe = mutation({
+  handler: async (ctx, args) => {
+    const mob = String(args.userMobile || "").replace(/\D/g, "");
+    if (!mob) return { success: false };
+
+    const messages = await ctx.db.query("messages")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .collect();
+
+    for (const msg of messages) {
+      const hidden = Array.isArray(msg.hiddenFor) ? msg.hiddenFor : [];
+      if (!hidden.includes(mob)) {
+        await ctx.db.patch(msg._id, { hiddenFor: [...hidden, mob] });
+      }
+    }
+    return { success: true };
+  },
+});
+
+// --- ADMIN FINAL HARD DELETE (DB + STORAGE PERMANENT REMOVAL) ---
+export const adminHardDeleteMessage = mutation({
+  handler: async (ctx, args) => {
+    const msg = await ctx.db.get(args.messageId);
+    if (!msg) return { success: false };
+    if (msg.storageId) {
+      await safeDeleteStorage(ctx, msg.storageId);
+    }
+    await ctx.db.delete(msg._id);
+    return { success: true };
+  },
+});
+
+// --- AUTO-DELETE (DISAPPEARING MESSAGES) SETTINGS ---
+export const getRoomSettings = query({
+  handler: async (ctx, args) => {
+    const setting = await ctx.db.query("roomSettings")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .first();
+    return { ttlMs: setting ? setting.ttlMs : 0 };
+  },
+});
+
+export const setAutoDelete = mutation({
+  handler: async (ctx, args) => {
+    const ttlMs = Number(args.ttlMs) || 0;
+    const existing = await ctx.db.query("roomSettings")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .first();
+
+    if (existing) {
+      await ctx.db.patch(existing._id, { ttlMs, updatedAt: Date.now() });
+    } else {
+      await ctx.db.insert("roomSettings", {
+        roomId: args.roomId,
         ttlMs,
-        byUser: currentUser.name,
+        updatedAt: Date.now(),
       });
-      if (ttlMs > 0) {
-        await client.mutation("messages:cleanupExpiredMessages", { roomId: activeRoomId });
-      }
-      showToast(ttlMs > 0 ? "Auto-Delete updated!" : "Auto-Delete turned Off.");
-    };
-
-    window.handleDeleteSingleMsg = async (msgId) => {
-      if (!confirm("Delete this message permanently for everyone (DB + Storage)?")) return;
-      try {
-        await client.mutation("messages:deleteMessage", { messageId: msgId, roomId: activeRoomId });
-        showToast("Message permanently deleted.");
-      } catch (e) {
-        showToast("Could not delete message.");
-      }
-    };
-
-    window.handleClearMediaOnly = async () => {
-      if (!confirm("Delete all photos, videos, and voice notes from this chat to free storage? Text messages will remain.")) return;
-      closeDeleteSettingsModal();
-      showToast("Cleaning media files...");
-      const res = await client.mutation("messages:clearRoomMedia", { roomId: activeRoomId, byUser: currentUser.name });
-      showToast(`Cleared ${res.cleaned || 0} media file(s).`);
-    };
-
-    window.handleDeleteFromEarth = async (destroyRoom) => {
-      const warnMsg = destroyRoom
-        ? "⚠️ DESTROY CHAT FOREVER?\nAll messages, media files, and this chat room/group will be permanently erased from Earth for everyone!"
-        : "🌍 DELETE FROM EARTH?\nAll messages and media files in this chat will be permanently erased from both sides, database, and storage!";
-      if (!confirm(warnMsg)) return;
-
-      closeDeleteSettingsModal();
-      showToast("Erasing from database & storage...");
-      await client.mutation("messages:deleteFromEarth", {
-        roomId: activeRoomId,
-        destroyRoom,
-        byUser: currentUser.name,
-      });
-
-      if (destroyRoom) {
-        showToast("Chat destroyed permanently.");
-        goBackHome();
-      } else {
-        showToast("All messages & media wiped from Earth!");
-      }
-    };
-
-    // --- OPEN CHAT ROOM ---
-    window.openChatById = (roomId) => {
-      const chatObj = chatCache[roomId];
-      if (chatObj) openChatRoom(chatObj);
-    };
-
-    function openChatRoom(chatObj) {
-      cleanupActiveChat();
-      activeRoomId = chatObj.roomId;
-      activeIsGroup = !!chatObj.isGroup;
-      activeTitle = chatObj.displayName;
-      activeTargets = activeIsGroup ? (chatObj.members || []) : [chatObj.otherMobile];
-      lastMessageCount = 0;
-
-      document.getElementById("active-chat-title").textContent = activeTitle;
-      const avEl = document.getElementById("active-chat-avatar");
-      if (chatObj.avatarUrl) avEl.innerHTML = `<img src="${chatObj.avatarUrl}">`;
-      else if (chatObj.otherMobile === "ADMIN") avEl.innerHTML = `<i class="fas fa-headset"></i>`;
-      else if (activeIsGroup) avEl.innerHTML = `<i class="fas fa-users"></i>`;
-      else avEl.textContent = activeTitle.charAt(0).toUpperCase();
-
-      document.getElementById("add-member-btn").style.display = activeIsGroup ? "flex" : "none";
-      document.getElementById("chat-box").innerHTML = "";
-      document.getElementById("typing-indicator").style.display = "none";
-      updateActionIcon();
-      showScreen("chat-screen");
-
-      // एक्सपायर्ड मैसेज और उनकी स्टोरेज फाइलें ऑटो-क्लीन करें
-      client.mutation("messages:cleanupExpiredMessages", { roomId: activeRoomId }).catch(() => {});
-
-      unsubSettings = client.onUpdate("messages:getRoomSettings", { roomId: activeRoomId }, (st) => {
-        currentRoomTtl = st ? st.ttlMs : 0;
-        updateTtlButtonsUI(currentRoomTtl);
-      });
-
-      unsubMessages = client.onUpdate("messages:getMessages", { roomId: activeRoomId }, (messages) => {
-        renderMessages(messages);
-        if (messages.length > lastMessageCount) {
-          const lastMsg = messages[messages.length - 1];
-          if (lastMsg && lastMsg.sender !== currentUser.name && lastMsg.sender !== "System" && lastMessageCount > 0) {
-            try { notifSound.play(); } catch (e) {}
-          }
-          lastMessageCount = messages.length;
-          const box = document.getElementById("chat-box");
-          setTimeout(() => { box.scrollTop = box.scrollHeight; }, 80);
-        }
-        client.mutation("messages:markMessagesRead", { roomId: activeRoomId, user: currentUser.name });
-      });
-
-      unsubPresence = client.onUpdate("messages:getPresence", { roomId: activeRoomId }, (users) => {
-        const others = users.filter((u) => u.user !== currentUser.name);
-        const statusText = document.getElementById("status-text");
-        const statusDot = document.getElementById("status-dot");
-        const typingEl = document.getElementById("typing-indicator");
-
-        if (others.length > 0) {
-          statusText.textContent = others.map((u) => u.user).join(", ") + " online";
-          statusDot.style.background = "#4CAF50";
-        } else {
-          statusText.textContent = activeIsGroup ? `${activeTargets.length} members` : "Offline";
-          statusDot.style.background = "#9e9e9e";
-        }
-
-        const typers = others.filter((u) => u.isTyping).map((u) => u.user);
-        if (typers.length > 0) {
-          typingEl.textContent = typers.join(", ") + " is typing...";
-          typingEl.style.display = "block";
-        } else {
-          typingEl.style.display = "none";
-        }
-      });
-
-      client.mutation("messages:updatePresence", { roomId: activeRoomId, user: currentUser.name, isOnline: true });
-      heartbeatTimer = setInterval(() => {
-        if (activeRoomId && currentUser) {
-          client.mutation("messages:updatePresence", { roomId: activeRoomId, user: currentUser.name, isOnline: true });
-        }
-      }, 10000);
     }
 
-    function cleanupActiveChat() {
-      cancelVoiceRecording();
-      if (activeRoomId && currentUser) {
-        client.mutation("messages:updatePresence", { roomId: activeRoomId, user: currentUser.name, isOnline: false, isTyping: false });
-      }
-      if (unsubMessages) { unsubMessages(); unsubMessages = null; }
-      if (unsubPresence) { unsubPresence(); unsubPresence = null; }
-      if (unsubSettings) { unsubSettings(); unsubSettings = null; }
-      if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
-      activeRoomId = "";
-      activeTargets = [];
-      currentRoomTtl = 0;
-      document.getElementById("auto-del-banner").style.display = "none";
-    }
-
-    window.goBackHome = () => {
-      cleanupActiveChat();
-      showScreen("home-screen");
+    const labelMap = {
+      0: "Off",
+      3600000: "1 Hour",
+      86400000: "24 Hours",
+      604800000: "7 Days",
+      2592000000: "30 Days",
     };
+    const label = labelMap[ttlMs] || `${Math.round(ttlMs / 3600000)} Hours`;
 
-    function renderMessages(messages) {
-      const box = document.getElementById("chat-box");
-      box.innerHTML = messages.map((m) => {
-        if (m.sender === "System") {
-          return `<div class="msg-system">${formatMessageText(m.text)}</div>`;
-        }
-        const isMe = m.sender === currentUser.name;
-        const cls = isMe ? "msg-me" : "msg-other";
-        let mediaHTML = "";
-        if (m.fileUrl) {
-          if (m.fileType === "audio") {
-            mediaHTML = `<audio class="msg-audio" controls src="${m.fileUrl}"></audio>`;
-          } else if (m.fileType === "video") {
-            mediaHTML = `<video class="msg-media" controls src="${m.fileUrl}"></video>`;
-          } else {
-            mediaHTML = `<img class="msg-media" src="${m.fileUrl}" alt="Photo" onclick="openImageModal('${m.fileUrl}')">`;
-          }
-        }
-        const safeRaw = m.text ? m.text.replace(/"/g, "&quot;") : "";
-        const copyBtn = m.text ? `<button class="msg-action-btn" data-text="${safeRaw}" onclick="copyMsg(this)" title="Copy"><i class="fas fa-copy"></i></button>` : "";
-        const delBtn = `<button class="msg-action-btn msg-del-btn" onclick="handleDeleteSingleMsg('${m._id}')" title="Delete permanently"><i class="fas fa-trash-alt"></i></button>`;
-        const ticks = isMe
-          ? (m.isRead ? `<span class="ticks read"><i class="fas fa-check-double"></i></span>` : `<span class="ticks"><i class="fas fa-check"></i></span>`)
-          : "";
-
-        return `
-          <div class="message ${cls}">
-            ${!isMe ? `<span class="sender-name">${escapeHtml(m.sender)}</span>` : ""}
-            ${mediaHTML}
-            ${m.text ? `<span class="msg-text">${formatMessageText(m.text)}</span>` : ""}
-            <div class="msg-footer">
-              <span class="timestamp">${formatTime(m.timestamp)}</span>
-              ${ticks}
-              ${copyBtn}
-              ${delBtn}
-            </div>
-          </div>
-        `;
-      }).join("");
-    }
-
-    // --- TEXT & VOICE ---
-    function updateActionIcon() {
-      const text = document.getElementById("message-input").value.trim();
-      const icon = document.getElementById("action-icon");
-      icon.className = (isRecording || text.length > 0) ? "fas fa-paper-plane" : "fas fa-microphone";
-    }
-
-    window.handleActionClick = () => {
-      if (isRecording) { stopAndSendVoice(); return; }
-      const text = document.getElementById("message-input").value.trim();
-      if (text.length > 0) sendChatMessage();
-      else startVoiceRecording();
-    };
-
-    async function startVoiceRecording() {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        showToast("Microphone not supported.");
-        return;
-      }
-      try {
-        audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        audioChunks = [];
-        mediaRecorder = new MediaRecorder(audioStream);
-        mediaRecorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) audioChunks.push(e.data); };
-        mediaRecorder.start();
-        isRecording = true;
-        recordSeconds = 0;
-
-        document.getElementById("text-input-wrapper").style.display = "none";
-        document.getElementById("camera-btn").style.display = "none";
-        document.getElementById("record-bar").style.display = "flex";
-        document.getElementById("rec-timer").textContent = "00:00";
-        updateActionIcon();
-
-        recordTimerInterval = setInterval(() => {
-          recordSeconds++;
-          const m = String(Math.floor(recordSeconds / 60)).padStart(2, "0");
-          const s = String(recordSeconds % 60).padStart(2, "0");
-          document.getElementById("rec-timer").textContent = `${m}:${s}`;
-        }, 1000);
-      } catch (err) {
-        showToast("Please allow Microphone permission!");
-      }
-    }
-
-    window.cancelVoiceRecording = () => {
-      if (recordTimerInterval) { clearInterval(recordTimerInterval); recordTimerInterval = null; }
-      if (mediaRecorder && mediaRecorder.state !== "inactive") {
-        mediaRecorder.onstop = null;
-        mediaRecorder.stop();
-      }
-      if (audioStream) { audioStream.getTracks().forEach((t) => t.stop()); audioStream = null; }
-      isRecording = false;
-      audioChunks = [];
-      document.getElementById("record-bar").style.display = "none";
-      document.getElementById("text-input-wrapper").style.display = "flex";
-      document.getElementById("camera-btn").style.display = "block";
-      updateActionIcon();
-    };
-
-    function stopAndSendVoice() {
-      if (!mediaRecorder || !isRecording) return;
-      if (recordTimerInterval) { clearInterval(recordTimerInterval); recordTimerInterval = null; }
-
-      const roomToSend = activeRoomId;
-      mediaRecorder.onstop = async () => {
-        const mimeType = mediaRecorder.mimeType || "audio/webm";
-        const blob = new Blob(audioChunks, { type: mimeType });
-        if (audioStream) { audioStream.getTracks().forEach((t) => t.stop()); audioStream = null; }
-        if (blob.size < 500 || !roomToSend) { showToast("Voice note too short."); return; }
-
-        showToast("Sending voice message...");
-        try {
-          const postUrl = await client.mutation("messages:generateUploadUrl");
-          const res = await fetch(postUrl, { method: "POST", headers: { "Content-Type": mimeType }, body: blob });
-          const { storageId } = await res.json();
-
-          await client.mutation("messages:sendMessage", {
-            roomId: roomToSend, text: "", sender: currentUser.name, senderMobile: currentUser.mobile, storageId, fileType: "audio",
-          });
-
-          const senderLabel = activeIsGroup ? `${activeTitle}: ${currentUser.name}` : currentUser.name;
-          sendPushToTargets(senderLabel, "🎤 Voice Message");
-        } catch (err) { showToast("Voice upload failed!"); }
-      };
-
-      isRecording = false;
-      mediaRecorder.stop();
-      document.getElementById("record-bar").style.display = "none";
-      document.getElementById("text-input-wrapper").style.display = "flex";
-      document.getElementById("camera-btn").style.display = "block";
-      updateActionIcon();
-    }
-
-    async function sendChatMessage() {
-      const input = document.getElementById("message-input");
-      const text = input.value.trim();
-      if (!text || !activeRoomId) return;
-
-      input.value = "";
-      input.style.height = "auto";
-      updateActionIcon();
-      input.focus();
-
-      await client.mutation("messages:sendMessage", {
-        roomId: activeRoomId, text: text, sender: currentUser.name, senderMobile: currentUser.mobile,
-      });
-      client.mutation("messages:updatePresence", { roomId: activeRoomId, user: currentUser.name, isTyping: false });
-
-      const senderLabel = activeIsGroup ? `${activeTitle}: ${currentUser.name}` : currentUser.name;
-      sendPushToTargets(senderLabel, text);
-    }
-
-    window.handleTyping = (el) => {
-      el.style.height = "auto";
-      el.style.height = Math.min(el.scrollHeight, 95) + "px";
-      updateActionIcon();
-      if (!activeRoomId) return;
-      client.mutation("messages:updatePresence", { roomId: activeRoomId, user: currentUser.name, isTyping: true });
-      clearTimeout(typingTimeout);
-      typingTimeout = setTimeout(() => {
-        if (activeRoomId) client.mutation("messages:updatePresence", { roomId: activeRoomId, user: currentUser.name, isTyping: false });
-      }, 2000);
-    };
-
-    window.handleSendKey = (e) => {
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChatMessage(); }
-    };
-
-    const fileInput = document.getElementById("file-input");
-    const cameraBtn = document.getElementById("camera-btn");
-    cameraBtn.onclick = () => fileInput.click();
-
-    fileInput.onchange = async (e) => {
-      const file = e.target.files[0];
-      if (!file || !activeRoomId) return;
-      const msgInput = document.getElementById("message-input");
-      const fileType = file.type.startsWith("video/") ? "video" : "image";
-
-      msgInput.placeholder = "Uploading media...";
-      msgInput.disabled = true;
-      cameraBtn.disabled = true;
-
-      try {
-        const postUrl = await client.mutation("messages:generateUploadUrl");
-        const res = await fetch(postUrl, { method: "POST", headers: { "Content-Type": file.type }, body: file });
-        const { storageId } = await res.json();
-        const caption = msgInput.value.trim();
-
-        await client.mutation("messages:sendMessage", {
-          roomId: activeRoomId, text: caption, sender: currentUser.name, senderMobile: currentUser.mobile, storageId, fileType,
-        });
-        msgInput.value = "";
-        msgInput.style.height = "auto";
-        updateActionIcon();
-
-        const senderLabel = activeIsGroup ? `${activeTitle}: ${currentUser.name}` : currentUser.name;
-        sendPushToTargets(senderLabel, caption || (fileType === "video" ? "🎥 Video" : "📷 Photo"));
-      } catch (err) {
-        showToast("Upload failed!");
-      } finally {
-        msgInput.placeholder = "Type a message...";
-        msgInput.disabled = false;
-        cameraBtn.disabled = false;
-        fileInput.value = "";
-      }
-    };
-
-    function escapeHtml(str) {
-      return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    }
-
-    function formatMessageText(text) {
-      let safe = escapeHtml(text);
-      safe = safe.replace(/(https?:\/\/[^\s]+)/g, '<a href="$1" target="_blank" class="chat-link" rel="noopener noreferrer">$1</a>');
-      safe = safe.replace(/\*(.*?)\*/g, "<strong>$1</strong>");
-      safe = safe.replace(/_(.*?)_/g, "<em>$1</em>");
-      safe = safe.replace(/\n/g, "<br>");
-      return safe;
-    }
-
-    function formatTime(ts) {
-      return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    }
-
-    window.copyMsg = (btn) => {
-      navigator.clipboard.writeText(btn.getAttribute("data-text"));
-      btn.innerHTML = '<i class="fas fa-check" style="color:green;"></i>';
-      setTimeout(() => { btn.innerHTML = '<i class="fas fa-copy"></i>'; }, 1500);
-    };
-
-    window.openImageModal = (src) => {
-      document.getElementById("modal-img").src = src;
-      document.getElementById("image-modal").style.display = "flex";
-    };
-
-    window.closeImageModal = () => {
-      document.getElementById("image-modal").style.display = "none";
-    };
-
-    function showToast(msg) {
-      const t = document.getElementById("toast");
-      t.textContent = msg;
-      t.style.display = "block";
-      setTimeout(() => { t.style.display = "none"; }, 2600);
-    }
-
-    window.addEventListener("beforeunload", () => {
-      if (activeRoomId && currentUser) {
-        client.mutation("messages:updatePresence", { roomId: activeRoomId, user: currentUser.name, isOnline: false });
-      }
+    await ctx.db.insert("messages", {
+      roomId: args.roomId,
+      text: `⏱️ Auto-Delete timer set to "${label}" by ${args.byUser || "User"}.`,
+      sender: "System",
+      timestamp: Date.now(),
+      isRead: true,
     });
 
-    init();
-  </script>
-</body>
-</html>
+    return { success: true, ttlMs };
+  },
+});
+
+export const cleanupExpiredMessages = mutation({
+  handler: async (ctx, args) => {
+    const setting = await ctx.db.query("roomSettings")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .first();
+
+    if (!setting || !setting.ttlMs || setting.ttlMs <= 0) {
+      return { deleted: 0 };
+    }
+
+    const cutoff = Date.now() - setting.ttlMs;
+    const messages = await ctx.db.query("messages")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .collect();
+
+    let deleted = 0;
+    for (const msg of messages) {
+      if (msg.sender !== "System" && msg.timestamp < cutoff) {
+        if (msg.storageId) await safeDeleteStorage(ctx, msg.storageId);
+        await ctx.db.delete(msg._id);
+        deleted++;
+      }
+    }
+    return { deleted };
+  },
+});
+
+// --- ADMIN GLOBAL STORAGE CLEANUP ---
+export const getStorageStats = query({
+  handler: async (ctx) => {
+    const messages = await ctx.db.query("messages").collect();
+    const users = await ctx.db.query("users").collect();
+    const mediaMessages = messages.filter((m) => !!m.storageId).length;
+    return {
+      totalMessages: messages.length,
+      totalMediaFiles: mediaMessages,
+      totalUsers: users.length,
+    };
+  },
+});
+
+export const adminPurgeStorage = mutation({
+  handler: async (ctx, args) => {
+    const days = Number(args.olderThanDays) || 0;
+    const mediaOnly = !!args.mediaOnly;
+    const cutoff = days > 0 ? Date.now() - days * 24 * 60 * 60 * 1000 : Date.now() + 1000;
+
+    const messages = await ctx.db.query("messages").collect();
+    let deletedMsgs = 0;
+    let deletedFiles = 0;
+
+    for (const msg of messages) {
+      if (msg.sender === "System") continue;
+      if (msg.timestamp > cutoff) continue;
+
+      if (mediaOnly) {
+        if (msg.storageId) {
+          await safeDeleteStorage(ctx, msg.storageId);
+          deletedFiles++;
+          if (!msg.text || msg.text.trim() === "") {
+            await ctx.db.delete(msg._id);
+            deletedMsgs++;
+          } else {
+            await ctx.db.patch(msg._id, { storageId: undefined, fileType: undefined });
+          }
+        }
+      } else {
+        if (msg.storageId) {
+          await safeDeleteStorage(ctx, msg.storageId);
+          deletedFiles++;
+        }
+        await ctx.db.delete(msg._id);
+        deletedMsgs++;
+      }
+    }
+
+    return { success: true, deletedMsgs, deletedFiles };
+  },
+});
+
+export const checkRoomExists = query({
+  handler: async (ctx, args) => {
+    const messages = await ctx.db.query("messages")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .collect();
+
+    if (messages.length === 0) return { exists: false };
+
+    const sysMsg = messages.find((m) => m.sender === "System" && m.limit !== undefined);
+    const limit = sysMsg ? sysMsg.limit : 0;
+
+    const presence = await ctx.db.query("presence")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .collect();
+
+    const uniqueUsers = Array.from(new Set(presence.map((p) => p.user)));
+    return { exists: true, limit: limit, joinedUsers: uniqueUsers };
+  },
+});
+
+export const getActiveRooms = query({
+  handler: async (ctx) => {
+    const messages = await ctx.db.query("messages").order("desc").collect();
+    const users = await ctx.db.query("users").collect();
+    const groups = await ctx.db.query("groups").collect();
+
+    const userMap = {};
+    for (const u of users) userMap[u.mobile] = u.name;
+
+    const groupMap = {};
+    for (const g of groups) groupMap[g.roomId] = g.name;
+
+    const rooms = {};
+    for (const msg of messages) {
+      if (!rooms[msg.roomId]) {
+        let label = msg.roomId;
+        if (msg.roomId.startsWith("admin_")) {
+          const mob = msg.roomId.replace("admin_", "");
+          label = userMap[mob] ? `${userMap[mob]} (${mob})` : `User: ${mob}`;
+        } else if (msg.roomId.startsWith("dm_")) {
+          const parts = msg.roomId.split("_");
+          const n1 = userMap[parts[1]] || parts[1];
+          const n2 = userMap[parts[2]] || parts[2];
+          label = `${n1} ↔ ${n2}`;
+        } else if (msg.roomId.startsWith("grp_")) {
+          label = `👥 ${groupMap[msg.roomId] || msg.roomId}`;
+        }
+
+        let preview = msg.text;
+        if (!preview) {
+          if (msg.fileType === "audio") preview = "🎤 Voice Message";
+          else if (msg.fileType === "video") preview = "🎥 Video";
+          else if (msg.fileType === "image") preview = "📷 Photo";
+          else preview = "New message";
+        }
+        if (msg.deletedForEveryone) {
+          preview = `🗑️ [Deleted] ${preview}`;
+        }
+
+        rooms[msg.roomId] = {
+          roomId: msg.roomId,
+          displayLabel: label,
+          lastMessage: preview,
+          timestamp: msg.timestamp,
+        };
+      }
+    }
+    return Object.values(rooms).sort((a, b) => b.timestamp - a.timestamp);
+  },
+});
+
+export const deleteRoom = mutation({
+  handler: async (ctx, args) => {
+    const messages = await ctx.db.query("messages")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .collect();
+    for (const msg of messages) {
+      if (msg.storageId) await safeDeleteStorage(ctx, msg.storageId);
+      await ctx.db.delete(msg._id);
+    }
+
+    const presences = await ctx.db.query("presence")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .collect();
+    for (const p of presences) await ctx.db.delete(p._id);
+
+    const setting = await ctx.db.query("roomSettings")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .first();
+    if (setting) await ctx.db.delete(setting._id);
+
+    if (args.roomId.startsWith("grp_")) {
+      const grp = await ctx.db.query("groups")
+        .filter((q) => q.eq(q.field("roomId"), args.roomId))
+        .first();
+      if (grp) {
+        if (grp.avatarStorageId) await safeDeleteStorage(ctx, grp.avatarStorageId);
+        await ctx.db.delete(grp._id);
+      }
+    }
+  },
+});
+
+// --- PRESENCE & TYPING ---
+export const updatePresence = mutation({
+  handler: async (ctx, args) => {
+    const existing = await ctx.db.query("presence")
+      .filter((q) =>
+        q.and(
+          q.eq(q.field("roomId"), args.roomId),
+          q.eq(q.field("user"), args.user)
+        )
+      )
+      .first();
+
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        updatedAt: Date.now(),
+        isTyping: args.isTyping !== undefined ? args.isTyping : existing.isTyping,
+        isOnline: args.isOnline !== undefined ? args.isOnline : existing.isOnline,
+      });
+    } else {
+      await ctx.db.insert("presence", {
+        roomId: args.roomId,
+        user: args.user,
+        updatedAt: Date.now(),
+        isTyping: args.isTyping || false,
+        isOnline: args.isOnline !== undefined ? args.isOnline : true,
+      });
+    }
+  },
+});
+
+export const getPresence = query({
+  handler: async (ctx, args) => {
+    const cutoff = Date.now() - 20000;
+    return await ctx.db.query("presence")
+      .filter((q) =>
+        q.and(
+          q.eq(q.field("roomId"), args.roomId),
+          q.eq(q.field("isOnline"), true),
+          q.gte(q.field("updatedAt"), cutoff)
+        )
+      )
+      .collect();
+  },
+});
+
+// --- USER ACCOUNTS ---
+export const registerUser = mutation({
+  handler: async (ctx, args) => {
+    const cleanMobile = String(args.mobile || "").replace(/\D/g, "");
+    const cleanName = String(args.name || "").trim();
+    const cleanPin = String(args.pin || "").trim();
+
+    if (cleanMobile.length < 10) {
+      return { success: false, error: "Please enter a valid mobile number (at least 10 digits)." };
+    }
+    if (cleanPin.length < 4) {
+      return { success: false, error: "PIN must be at least 4 digits." };
+    }
+
+    const existing = await ctx.db.query("users")
+      .filter((q) => q.eq(q.field("mobile"), cleanMobile))
+      .first();
+
+    if (existing) {
+      return { success: false, error: "Mobile number is already registered. Please login with your PIN." };
+    }
+
+    const finalName = cleanName || cleanMobile;
+    await ctx.db.insert("users", {
+      name: finalName,
+      mobile: cleanMobile,
+      pin: cleanPin,
+      avatarStorageId: null,
+      createdAt: Date.now(),
+      lastLogin: Date.now(),
+    });
+
+    return { success: true, user: { name: finalName, mobile: cleanMobile, avatarUrl: null } };
+  },
+});
+
+export const loginUser = mutation({
+  handler: async (ctx, args) => {
+    const cleanMobile = String(args.mobile || "").replace(/\D/g, "");
+    const cleanPin = String(args.pin || "").trim();
+
+    const user = await ctx.db.query("users")
+      .filter((q) => q.eq(q.field("mobile"), cleanMobile))
+      .first();
+
+    if (!user) {
+      return { success: false, error: "Account not found. Please create an account first." };
+    }
+    if (user.pin !== cleanPin) {
+      return { success: false, error: "Incorrect PIN. Please try again." };
+    }
+
+    await ctx.db.patch(user._id, { lastLogin: Date.now() });
+    let avatarUrl = null;
+    if (user.avatarStorageId) {
+      avatarUrl = await ctx.storage.getUrl(user.avatarStorageId);
+    }
+
+    return { success: true, user: { name: user.name, mobile: user.mobile, avatarUrl } };
+  },
+});
+
+export const updateUserAvatar = mutation({
+  handler: async (ctx, args) => {
+    const cleanMobile = String(args.mobile || "").replace(/\D/g, "");
+    const user = await ctx.db.query("users")
+      .filter((q) => q.eq(q.field("mobile"), cleanMobile))
+      .first();
+
+    if (!user) return { success: false, error: "User not found." };
+
+    if (user.avatarStorageId) {
+      await safeDeleteStorage(ctx, user.avatarStorageId);
+    }
+
+    await ctx.db.patch(user._id, { avatarStorageId: args.storageId });
+    const avatarUrl = await ctx.storage.getUrl(args.storageId);
+    return { success: true, avatarUrl };
+  },
+});
+
+export const getAllUsers = query({
+  handler: async (ctx) => {
+    const users = await ctx.db.query("users").order("desc").collect();
+    return Promise.all(
+      users.map(async (u) => {
+        let avatarUrl = null;
+        if (u.avatarStorageId) {
+          avatarUrl = await ctx.storage.getUrl(u.avatarStorageId);
+        }
+        return { ...u, avatarUrl };
+      })
+    );
+  },
+});
+
+export const deleteUser = mutation({
+  handler: async (ctx, args) => {
+    const user = await ctx.db.get(args.userId);
+    if (user && user.avatarStorageId) {
+      await safeDeleteStorage(ctx, user.avatarStorageId);
+    }
+    await ctx.db.delete(args.userId);
+  },
+});
+
+// --- DIRECT CHAT & GROUPS ---
+export const startDirectChat = mutation({
+  handler: async (ctx, args) => {
+    const myMob = String(args.myMobile || "").replace(/\D/g, "");
+    let roomId = "";
+    let chatTitle = "";
+    let avatarUrl = null;
+
+    if (args.targetMobile === "ADMIN") {
+      roomId = `admin_${myMob}`;
+      chatTitle = "Admin Support";
+    } else {
+      const targetMob = String(args.targetMobile || "").replace(/\D/g, "");
+      if (targetMob === myMob) {
+        return { success: false, error: "You cannot start a chat with your own number." };
+      }
+      const targetUser = await ctx.db.query("users")
+        .filter((q) => q.eq(q.field("mobile"), targetMob))
+        .first();
+
+      if (!targetUser) {
+        return { success: false, error: "No account found with this mobile number." };
+      }
+
+      const pair = [myMob, targetMob].sort();
+      roomId = `dm_${pair[0]}_${pair[1]}`;
+      chatTitle = targetUser.name;
+      if (targetUser.avatarStorageId) {
+        avatarUrl = await ctx.storage.getUrl(targetUser.avatarStorageId);
+      }
+    }
+
+    const existingMsg = await ctx.db.query("messages")
+      .filter((q) => q.eq(q.field("roomId"), roomId))
+      .first();
+
+    if (!existingMsg) {
+      await ctx.db.insert("messages", {
+        roomId: roomId,
+        text: "Chat started.",
+        sender: "System",
+        timestamp: Date.now(),
+        isRead: true,
+      });
+    }
+
+    return { success: true, roomId, chatTitle, avatarUrl };
+  },
+});
+
+export const createGroup = mutation({
+  handler: async (ctx, args) => {
+    const groupName = String(args.name || "").trim();
+    const creatorMob = String(args.creatorMobile || "").replace(/\D/g, "");
+    const creatorName = String(args.creatorName || creatorMob).trim();
+
+    if (!groupName) {
+      return { success: false, error: "Please enter a group name." };
+    }
+
+    const rawList = Array.isArray(args.memberMobiles) ? args.memberMobiles : [];
+    const memberSet = new Set([creatorMob]);
+
+    for (const raw of rawList) {
+      const clean = String(raw || "").replace(/\D/g, "");
+      if (clean.length >= 10 && clean !== creatorMob) {
+        const exists = await ctx.db.query("users")
+          .filter((q) => q.eq(q.field("mobile"), clean))
+          .first();
+        if (exists) {
+          memberSet.add(clean);
+        }
+      }
+    }
+
+    const members = Array.from(memberSet);
+    const roomId = "grp_" + Date.now().toString(36) + "_" + Math.floor(Math.random() * 1000);
+
+    await ctx.db.insert("groups", {
+      roomId,
+      name: groupName,
+      createdBy: creatorMob,
+      members,
+      avatarStorageId: args.avatarStorageId || null,
+      createdAt: Date.now(),
+    });
+
+    await ctx.db.insert("messages", {
+      roomId,
+      text: `👥 Group "${groupName}" created by ${creatorName} (${members.length} members).`,
+      sender: "System",
+      timestamp: Date.now(),
+      isRead: true,
+    });
+
+    let avatarUrl = null;
+    if (args.avatarStorageId) {
+      avatarUrl = await ctx.storage.getUrl(args.avatarStorageId);
+    }
+
+    return { success: true, roomId, groupName, members, avatarUrl };
+  },
+});
+
+export const addGroupMember = mutation({
+  handler: async (ctx, args) => {
+    const cleanMob = String(args.mobile || "").replace(/\D/g, "");
+    const user = await ctx.db.query("users")
+      .filter((q) => q.eq(q.field("mobile"), cleanMob))
+      .first();
+
+    if (!user) {
+      return { success: false, error: "No registered account found with this mobile number." };
+    }
+
+    const grp = await ctx.db.query("groups")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .first();
+
+    if (!grp) return { success: false, error: "Group not found." };
+
+    const members = grp.members || [];
+    if (members.includes(cleanMob)) {
+      return { success: false, error: `${user.name} is already in this group.` };
+    }
+
+    const updated = [...members, cleanMob];
+    await ctx.db.patch(grp._id, { members: updated });
+
+    await ctx.db.insert("messages", {
+      roomId: args.roomId,
+      text: `➕ ${user.name} was added by ${args.addedBy || "a member"}.`,
+      sender: "System",
+      timestamp: Date.now(),
+      isRead: true,
+    });
+
+    return { success: true, memberName: user.name, members: updated };
+  },
+});
+
+export const getUserChats = query({
+  handler: async (ctx, args) => {
+    const myMob = String(args.mobile || "").replace(/\D/g, "");
+    const myName = args.name || "";
+    if (!myMob) return [];
+
+    const messages = await ctx.db.query("messages").order("desc").collect();
+    const users = await ctx.db.query("users").collect();
+    const groups = await ctx.db.query("groups").collect();
+
+    const userMap = {};
+    for (const u of users) {
+      let avatarUrl = null;
+      if (u.avatarStorageId) avatarUrl = await ctx.storage.getUrl(u.avatarStorageId);
+      userMap[u.mobile] = { name: u.name, avatarUrl };
+    }
+
+    const groupMap = {};
+    for (const g of groups) {
+      if ((g.members || []).includes(myMob)) {
+        let avatarUrl = null;
+        if (g.avatarStorageId) avatarUrl = await ctx.storage.getUrl(g.avatarStorageId);
+        groupMap[g.roomId] = {
+          name: g.name,
+          members: g.members || [],
+          avatarUrl,
+          createdAt: g.createdAt,
+        };
+      }
+    }
+
+    const chats = {};
+
+    for (const msg of messages) {
+      if (msg.deletedForEveryone) continue;
+      if (myMob && Array.isArray(msg.hiddenFor) && msg.hiddenFor.includes(myMob)) continue;
+
+      let isMine = false;
+      let isGroup = false;
+      let otherMobile = "";
+      let displayName = "";
+      let avatarUrl = null;
+      let members = [];
+
+      if (msg.roomId === `admin_${myMob}`) {
+        isMine = true;
+        otherMobile = "ADMIN";
+        displayName = "Admin Support";
+      } else if (msg.roomId.startsWith("dm_")) {
+        const parts = msg.roomId.split("_");
+        if (parts[1] === myMob || parts[2] === myMob) {
+          isMine = true;
+          otherMobile = parts[1] === myMob ? parts[2] : parts[1];
+          displayName = userMap[otherMobile]?.name || otherMobile;
+          avatarUrl = userMap[otherMobile]?.avatarUrl || null;
+        }
+      } else if (msg.roomId.startsWith("grp_") && groupMap[msg.roomId]) {
+        isMine = true;
+        isGroup = true;
+        const g = groupMap[msg.roomId];
+        displayName = g.name;
+        avatarUrl = g.avatarUrl;
+        members = g.members;
+      }
+
+      if (!isMine) continue;
+
+      if (!chats[msg.roomId]) {
+        let preview = msg.text;
+        if (!preview) {
+          if (msg.fileType === "audio") preview = "🎤 Voice Message";
+          else if (msg.fileType === "video") preview = "🎥 Video";
+          else if (msg.fileType === "image") preview = "📷 Photo";
+          else preview = "New message";
+        }
+        chats[msg.roomId] = {
+          roomId: msg.roomId,
+          isGroup,
+          otherMobile,
+          members,
+          displayName,
+          avatarUrl,
+          lastMessage: preview,
+          timestamp: msg.timestamp,
+          unreadCount: 0,
+        };
+      }
+
+      if (msg.sender !== "System" && msg.sender !== myName && !msg.isRead) {
+        chats[msg.roomId].unreadCount += 1;
+      }
+    }
+
+    return Object.values(chats).sort((a, b) => b.timestamp - a.timestamp);
+  },
+});
