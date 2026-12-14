@@ -10,6 +10,42 @@ async function safeDeleteStorage(ctx, storageId) {
   }
 }
 
+// --- REAL-TIME USER SESSION WATCHER (ADMIN DELETE DETECTION) ---
+export const watchUser = query({
+  handler: async (ctx, args) => {
+    const cleanMobile = String(args.mobile || "").replace(/\D/g, "");
+    const cleanPin = String(args.pin || "").trim();
+    if (!cleanMobile || !cleanPin) {
+      return { valid: false, reason: "Session expired." };
+    }
+
+    const user = await ctx.db.query("users")
+      .filter((q) => q.eq(q.field("mobile"), cleanMobile))
+      .first();
+
+    if (!user) {
+      return { valid: false, reason: "Your account has been removed by Admin." };
+    }
+    if (user.pin !== cleanPin) {
+      return { valid: false, reason: "Your PIN was changed or reset." };
+    }
+
+    let avatarUrl = null;
+    if (user.avatarStorageId) {
+      avatarUrl = await ctx.storage.getUrl(user.avatarStorageId);
+    }
+
+    return {
+      valid: true,
+      user: {
+        name: user.name,
+        mobile: user.mobile,
+        avatarUrl,
+      },
+    };
+  },
+});
+
 // --- MESSAGES ---
 export const getMessages = query({
   handler: async (ctx, args) => {
