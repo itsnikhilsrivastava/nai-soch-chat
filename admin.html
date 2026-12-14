@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Admin Dashboard</title>
-  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+  <link href="[https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css](https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css)" rel="stylesheet">
   <style>
     body { font-family: Arial, sans-serif; margin: 0; padding: 0; background-color: #f0f2f5; display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
     .header { background-color: #075e54; color: white; padding: 14px 15px; display: flex; justify-content: space-between; align-items: center; z-index: 10; }
@@ -139,8 +139,8 @@
   </div>
 
   <script type="module">
-    import { ConvexClient } from "https://esm.sh/convex/browser";
-    const CONVEX_URL = "https://beloved-hare-920.convex.cloud";
+    import { ConvexClient } from "[https://esm.sh/convex/browser](https://esm.sh/convex/browser)";
+    const CONVEX_URL = "[https://beloved-hare-920.convex.cloud](https://beloved-hare-920.convex.cloud)";
     const client = new ConvexClient(CONVEX_URL);
 
     let agentJoinedRooms = new Set();
@@ -169,7 +169,6 @@
       document.getElementById("section-users").classList.toggle("active", tab === "users");
     };
 
-    // Storage Modal
     window.openStorageModal = async () => {
       document.getElementById("storage-modal").style.display = "flex";
       try {
@@ -209,7 +208,7 @@
             <div class="time">${new Date(room.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
             <div class="action-btns">
               <button class="icon-action share-btn" onclick="shareRoom(event, '${room.roomId}')" title="Copy Link"><i class="fas fa-share-alt"></i></button>
-              <button class="icon-action delete-btn" onclick="deleteRoom(event, '${room.roomId}')" title="Delete Room & Storage"><i class="fas fa-trash"></i></button>
+              <button class="icon-action delete-btn" onclick="deleteRoom(event, '${room.roomId}')" title="Final Delete Room & Storage"><i class="fas fa-trash"></i></button>
             </div>
           </div>
         </div>
@@ -292,7 +291,7 @@
 
     window.deleteRoom = (event, roomId) => {
       event.stopPropagation();
-      if (confirm(`Permanently delete '${roomId}', all messages, and all stored media files?`)) {
+      if (confirm(`FINAL DELETE: Permanently delete '${roomId}', all messages, and all stored media files?`)) {
         client.mutation("messages:deleteRoom", { roomId: roomId });
       }
     };
@@ -314,7 +313,7 @@
         localStorage.setItem(`ns_chat_name_${roomId}`, myAdminName);
       }
 
-      document.getElementById('chat-frame').src = `/?room=${roomId}`;
+      document.getElementById('chat-frame').src = `/?room=${roomId}&admin=1`;
       document.getElementById('chat-view').style.display = 'flex';
     };
 
