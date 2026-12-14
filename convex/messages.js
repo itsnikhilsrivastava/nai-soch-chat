@@ -80,10 +80,13 @@ export const getActiveRooms = query({
   handler: async (ctx) => {
     const messages = await ctx.db.query("messages").order("desc").collect();
     const users = await ctx.db.query("users").collect();
+    const groups = await ctx.db.query("groups").collect();
+
     const userMap = {};
-    for (const u of users) {
-      userMap[u.mobile] = u.name;
-    }
+    for (const u of users) userMap[u.mobile] = u.name;
+
+    const groupMap = {};
+    for (const g of groups) groupMap[g.roomId] = g.name;
 
     const rooms = {};
     for (const msg of messages) {
@@ -97,12 +100,22 @@ export const getActiveRooms = query({
           const n1 = userMap[parts[1]] || parts[1];
           const n2 = userMap[parts[2]] || parts[2];
           label = `${n1} ↔ ${n2}`;
+        } else if (msg.roomId.startsWith("grp_")) {
+          label = `👥 ${groupMap[msg.roomId] || msg.roomId}`;
+        }
+
+        let preview = msg.text;
+        if (!preview) {
+          if (msg.fileType === "audio") preview = "🎤 Voice Message";
+          else if (msg.fileType === "video") preview = "🎥 Video";
+          else if (msg.fileType === "image") preview = "📷 Photo";
+          else preview = "New message";
         }
 
         rooms[msg.roomId] = {
           roomId: msg.roomId,
           displayLabel: label,
-          lastMessage: msg.text || (msg.fileType ? "📷 Media File" : "New message"),
+          lastMessage: preview,
           timestamp: msg.timestamp,
         };
       }
@@ -116,15 +129,18 @@ export const deleteRoom = mutation({
     const messages = await ctx.db.query("messages")
       .filter((q) => q.eq(q.field("roomId"), args.roomId))
       .collect();
-    for (const msg of messages) {
-      await ctx.db.delete(msg._id);
-    }
+    for (const msg of messages) await ctx.db.delete(msg._id);
 
     const presences = await ctx.db.query("presence")
       .filter((q) => q.eq(q.field("roomId"), args.roomId))
       .collect();
-    for (const p of presences) {
-      await ctx.db.delete(p._id);
+    for (const p of presences) await ctx.db.delete(p._id);
+
+    if (args.roomId.startsWith("grp_")) {
+      const grp = await ctx.db.query("groups")
+        .filter((q) => q.eq(q.field("roomId"), args.roomId))
+        .first();
+      if (grp) await ctx.db.delete(grp._id);
     }
   },
 });
@@ -174,7 +190,7 @@ export const getPresence = query({
   },
 });
 
-// --- USER ACCOUNTS (MOBILE + PIN) ---
+// --- USER ACCOUNTS (MOBILE + PIN + PROFILE PHOTO) ---
 export const registerUser = mutation({
   handler: async (ctx, args) => {
     const cleanMobile = String(args.mobile || "").replace(/\D/g, "");
@@ -201,11 +217,12 @@ export const registerUser = mutation({
       name: finalName,
       mobile: cleanMobile,
       pin: cleanPin,
+      avatarStorageId: null,
       createdAt: Date.now(),
       lastLogin: Date.now(),
     });
 
-    return { success: true, user: { name: finalName, mobile: cleanMobile } };
+    return { success: true, user: { name: finalName, mobile: cleanMobile, avatarUrl: null } };
   },
 });
 
@@ -226,13 +243,42 @@ export const loginUser = mutation({
     }
 
     await ctx.db.patch(user._id, { lastLogin: Date.now() });
-    return { success: true, user: { name: user.name, mobile: user.mobile } };
+    let avatarUrl = null;
+    if (user.avatarStorageId) {
+      avatarUrl = await ctx.storage.getUrl(user.avatarStorageId);
+    }
+
+    return { success: true, user: { name: user.name, mobile: user.mobile, avatarUrl } };
+  },
+});
+
+export const updateUserAvatar = mutation({
+  handler: async (ctx, args) => {
+    const cleanMobile = String(args.mobile || "").replace(/\D/g, "");
+    const user = await ctx.db.query("users")
+      .filter((q) => q.eq(q.field("mobile"), cleanMobile))
+      .first();
+
+    if (!user) return { success: false, error: "User not found." };
+
+    await ctx.db.patch(user._id, { avatarStorageId: args.storageId });
+    const avatarUrl = await ctx.storage.getUrl(args.storageId);
+    return { success: true, avatarUrl };
   },
 });
 
 export const getAllUsers = query({
   handler: async (ctx) => {
-    return await ctx.db.query("users").order("desc").collect();
+    const users = await ctx.db.query("users").order("desc").collect();
+    return Promise.all(
+      users.map(async (u) => {
+        let avatarUrl = null;
+        if (u.avatarStorageId) {
+          avatarUrl = await ctx.storage.getUrl(u.avatarStorageId);
+        }
+        return { ...u, avatarUrl };
+      })
+    );
   },
 });
 
@@ -242,11 +288,13 @@ export const deleteUser = mutation({
   },
 });
 
+// --- DIRECT CHAT & GROUPS ---
 export const startDirectChat = mutation({
   handler: async (ctx, args) => {
     const myMob = String(args.myMobile || "").replace(/\D/g, "");
     let roomId = "";
     let chatTitle = "";
+    let avatarUrl = null;
 
     if (args.targetMobile === "ADMIN") {
       roomId = `admin_${myMob}`;
@@ -267,6 +315,9 @@ export const startDirectChat = mutation({
       const pair = [myMob, targetMob].sort();
       roomId = `dm_${pair[0]}_${pair[1]}`;
       chatTitle = targetUser.name;
+      if (targetUser.avatarStorageId) {
+        avatarUrl = await ctx.storage.getUrl(targetUser.avatarStorageId);
+      }
     }
 
     const existingMsg = await ctx.db.query("messages")
@@ -283,7 +334,98 @@ export const startDirectChat = mutation({
       });
     }
 
-    return { success: true, roomId, chatTitle };
+    return { success: true, roomId, chatTitle, avatarUrl };
+  },
+});
+
+export const createGroup = mutation({
+  handler: async (ctx, args) => {
+    const groupName = String(args.name || "").trim();
+    const creatorMob = String(args.creatorMobile || "").replace(/\D/g, "");
+    const creatorName = String(args.creatorName || creatorMob).trim();
+
+    if (!groupName) {
+      return { success: false, error: "Please enter a group name." };
+    }
+
+    const rawList = Array.isArray(args.memberMobiles) ? args.memberMobiles : [];
+    const memberSet = new Set([creatorMob]);
+
+    for (const raw of rawList) {
+      const clean = String(raw || "").replace(/\D/g, "");
+      if (clean.length >= 10 && clean !== creatorMob) {
+        const exists = await ctx.db.query("users")
+          .filter((q) => q.eq(q.field("mobile"), clean))
+          .first();
+        if (exists) {
+          memberSet.add(clean);
+        }
+      }
+    }
+
+    const members = Array.from(memberSet);
+    const roomId = "grp_" + Date.now().toString(36) + "_" + Math.floor(Math.random() * 1000);
+
+    await ctx.db.insert("groups", {
+      roomId,
+      name: groupName,
+      createdBy: creatorMob,
+      members,
+      avatarStorageId: args.avatarStorageId || null,
+      createdAt: Date.now(),
+    });
+
+    await ctx.db.insert("messages", {
+      roomId,
+      text: `👥 Group "${groupName}" created by ${creatorName} (${members.length} members).`,
+      sender: "System",
+      timestamp: Date.now(),
+      isRead: true,
+    });
+
+    let avatarUrl = null;
+    if (args.avatarStorageId) {
+      avatarUrl = await ctx.storage.getUrl(args.avatarStorageId);
+    }
+
+    return { success: true, roomId, groupName, members, avatarUrl };
+  },
+});
+
+export const addGroupMember = mutation({
+  handler: async (ctx, args) => {
+    const cleanMob = String(args.mobile || "").replace(/\D/g, "");
+    const user = await ctx.db.query("users")
+      .filter((q) => q.eq(q.field("mobile"), cleanMob))
+      .first();
+
+    if (!user) {
+      return { success: false, error: "No registered account found with this mobile number." };
+    }
+
+    const grp = await ctx.db.query("groups")
+      .filter((q) => q.eq(q.field("roomId"), args.roomId))
+      .first();
+
+    if (!grp) return { success: false, error: "Group not found." };
+
+    const members = grp.members || [];
+    if (members.includes(cleanMob)) {
+      return { success: false, error: `${user.name} is already in this group.` };
+    }
+
+    const updated = [...members, cleanMob];
+    await ctx.db.patch(grp._id, { members: updated });
+
+    await ctx.db.insert("messages", {
+      roomId: args.roomId,
+      text: `➕ ${user.name} was added by ${args.addedBy || "a member"}.`,
+      sender: "System",
+      timestamp: Date.now(),
+      isRead: true,
+    });
+
+    return { success: true, memberName: user.name, members: updated };
   },
 });
 
@@ -295,17 +437,38 @@ export const getUserChats = query({
 
     const messages = await ctx.db.query("messages").order("desc").collect();
     const users = await ctx.db.query("users").collect();
+    const groups = await ctx.db.query("groups").collect();
+
     const userMap = {};
     for (const u of users) {
-      userMap[u.mobile] = u.name;
+      let avatarUrl = null;
+      if (u.avatarStorageId) avatarUrl = await ctx.storage.getUrl(u.avatarStorageId);
+      userMap[u.mobile] = { name: u.name, avatarUrl };
+    }
+
+    const groupMap = {};
+    for (const g of groups) {
+      if ((g.members || []).includes(myMob)) {
+        let avatarUrl = null;
+        if (g.avatarStorageId) avatarUrl = await ctx.storage.getUrl(g.avatarStorageId);
+        groupMap[g.roomId] = {
+          name: g.name,
+          members: g.members || [],
+          avatarUrl,
+          createdAt: g.createdAt,
+        };
+      }
     }
 
     const chats = {};
 
     for (const msg of messages) {
       let isMine = false;
+      let isGroup = false;
       let otherMobile = "";
       let displayName = "";
+      let avatarUrl = null;
+      let members = [];
 
       if (msg.roomId === `admin_${myMob}`) {
         isMine = true;
@@ -316,18 +479,36 @@ export const getUserChats = query({
         if (parts[1] === myMob || parts[2] === myMob) {
           isMine = true;
           otherMobile = parts[1] === myMob ? parts[2] : parts[1];
-          displayName = userMap[otherMobile] || otherMobile;
+          displayName = userMap[otherMobile]?.name || otherMobile;
+          avatarUrl = userMap[otherMobile]?.avatarUrl || null;
         }
+      } else if (msg.roomId.startsWith("grp_") && groupMap[msg.roomId]) {
+        isMine = true;
+        isGroup = true;
+        const g = groupMap[msg.roomId];
+        displayName = g.name;
+        avatarUrl = g.avatarUrl;
+        members = g.members;
       }
 
       if (!isMine) continue;
 
       if (!chats[msg.roomId]) {
+        let preview = msg.text;
+        if (!preview) {
+          if (msg.fileType === "audio") preview = "🎤 Voice Message";
+          else if (msg.fileType === "video") preview = "🎥 Video";
+          else if (msg.fileType === "image") preview = "📷 Photo";
+          else preview = "New message";
+        }
         chats[msg.roomId] = {
           roomId: msg.roomId,
+          isGroup,
           otherMobile,
+          members,
           displayName,
-          lastMessage: msg.text || (msg.fileType ? "📷 Media File" : "New message"),
+          avatarUrl,
+          lastMessage: preview,
           timestamp: msg.timestamp,
           unreadCount: 0,
         };
