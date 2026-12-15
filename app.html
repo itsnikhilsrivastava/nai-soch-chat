@@ -276,6 +276,12 @@
     .grp-photo-preview { width: 46px; height: 46px; border-radius: 50%; background: var(--secondary); color: white; display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; }
     .grp-photo-preview img { width: 100%; height: 100%; object-fit: cover; }
 
+    /* Offline & Hybrid Controls */
+    .offline-banner { display: none; background: #263238; color: #ffd279; font-size: 12px; padding: 6px 12px; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); font-weight: 600; z-index: 9; }
+    .offline-banner.show { display: flex; }
+    .offline-sync-pill { background: var(--secondary); color: #fff; border: none; border-radius: 12px; padding: 3px 10px; font-size: 11px; font-weight: bold; cursor: pointer; }
+    .bt-chat-card { display: flex; align-items: center; padding: 11px 15px; background: var(--surface-alt); border-bottom: 1px solid var(--border); cursor: pointer; }
+
     .toast { display: none; position: fixed; top: 14px; left: 50%; transform: translateX(-50%); background: #222; color: white; padding: 10px 18px; border-radius: 20px; font-size: 13px; z-index: 4500; text-align: center; max-width: 90%; }
   </style>
 </head>
@@ -356,6 +362,7 @@
         </div>
       </div>
       <div class="header-actions">
+        <button class="hdr-btn" id="bt-near-btn" onclick="openBluetoothNearMe()" title="Bluetooth Near-Me"><i class="fas fa-bluetooth-b"></i></button>
         <button class="hdr-btn" id="theme-btn" onclick="toggleTheme()" title="Dark / Light Mode"><i class="fas fa-moon"></i></button>
         <button class="hdr-btn" onclick="openNewChatModal('group')" title="Create Group"><i class="fas fa-users"></i></button>
         <button class="hdr-btn" onclick="lockApp()" title="Lock Now"><i class="fas fa-lock"></i></button>
@@ -370,6 +377,22 @@
     <div class="locked-folder-bar" id="locked-folder-bar" onclick="toggleLockedFolder()">
       <span><i class="fas fa-lock"></i> Locked Chats (<span id="locked-count">0</span>)</span>
       <span id="locked-folder-state" style="font-size:12px;">Tap to unlock</span>
+    </div>
+
+    <!-- Offline Status Banner -->
+    <div id="offline-banner" class="offline-banner">
+      <span><i class="fas fa-wifi-slash"></i> Offline Mode • SMS &amp; Bluetooth Ready</span>
+      <button class="offline-sync-pill" id="sync-queue-btn" onclick="flushOfflineQueue(true)">Sync (0)</button>
+    </div>
+
+    <!-- Bluetooth Near-Me Quick Access -->
+    <div class="bt-chat-card" onclick="openBluetoothNearMe()">
+      <div class="avatar" style="background: #1565c0;"><i class="fas fa-bluetooth-b"></i></div>
+      <div class="chat-info">
+        <div class="chat-name" style="color: #1565c0;">Bluetooth Near-Me Chat</div>
+        <div class="chat-preview">Chat nearby without Internet or SIM</div>
+      </div>
+      <i class="fas fa-chevron-right" style="color: var(--muted);"></i>
     </div>
 
     <div class="pinned-support" onclick="startChatWithAdmin()">
@@ -464,6 +487,7 @@
         <button class="rec-cancel-btn" onclick="cancelVoiceRecording()" title="Cancel"><i class="fas fa-trash"></i></button>
       </div>
 
+      <button class="icon-btn" id="sms-send-btn" onclick="handleOfflineSmsSend()" title="Send via Offline SMS (No Internet)"><i class="fas fa-sms"></i></button>
       <button class="send-btn" id="action-btn" onclick="handleActionClick()">
         <i class="fas fa-microphone" id="action-icon"></i>
       </button>
@@ -1015,7 +1039,6 @@
       try { if (window.NSPush && window.NSPush.setUser) window.NSPush.setUser(user.mobile, PUSH_API_KEY); } catch (e) {}
       try { if (window.AndroidPush && window.AndroidPush.registerUser) window.AndroidPush.registerUser(PUSH_SITE_ID, user.mobile, PUSH_API_KEY); } catch (e) {}
 
-      // एक्सपायर्ड स्टोरीज क्लीन करें और Last Seen अपडेट रखें
       client.mutation("messages:cleanupExpiredStories", {}).catch(() => {});
       client.mutation("messages:updateUserLastSeen", { mobile: user.mobile }).catch(() => {});
       if (lastSeenTimer) clearInterval(lastSeenTimer);
@@ -1084,7 +1107,6 @@
           if (!storiesByUser[s.userMobile]) storiesByUser[s.userMobile] = [];
           storiesByUser[s.userMobile].push(s);
         }
-        // पुराना पहले दिखे
         for (const mob in storiesByUser) {
           storiesByUser[mob].sort((a, b) => a.createdAt - b.createdAt);
         }
@@ -1369,11 +1391,25 @@
     // --- CHAT LIST & LOCKED FOLDER ---
     function subscribeChatList() {
       if (unsubChatList) unsubChatList();
+      if (currentUser) {
+        try {
+          const cached = JSON.parse(localStorage.getItem(`ns_cached_chats_${currentUser.mobile}`) || "[]");
+          if (cached.length > 0 && allChatsList.length === 0) {
+            allChatsList = cached;
+            chatCache = {};
+            for (const c of allChatsList) chatCache[c.roomId] = c;
+            renderChatList();
+          }
+        } catch (e) {}
+      }
       unsubChatList = client.onUpdate(
         "messages:getUserChats",
         { mobile: currentUser.mobile, name: currentUser.name },
         (chats) => {
           allChatsList = chats || [];
+          if (currentUser) {
+            try { localStorage.setItem(`ns_cached_chats_${currentUser.mobile}`, JSON.stringify(allChatsList)); } catch (e) {}
+          }
           chatCache = {};
           for (const c of allChatsList) {
             chatCache[c.roomId] = c;
@@ -1788,7 +1824,6 @@
       await client.mutation("messages:votePoll", { messageId: msgId, optionIndex: optIdx, userMobile: currentUser.mobile });
     };
 
-    // View Once Open
     window.openViewOncePhoto = (msgId) => {
       const m = messagesCache[msgId];
       if (!m || !m.fileUrl) return;
@@ -1827,6 +1862,15 @@
 
       document.getElementById("add-member-btn").style.display = activeIsGroup ? "flex" : "none";
       document.getElementById("chat-box").innerHTML = "";
+      try {
+        const cachedMsgs = JSON.parse(localStorage.getItem(`ns_cached_msgs_${activeRoomId}`) || "[]");
+        if (cachedMsgs.length > 0) {
+          currentMessagesArr = cachedMsgs;
+          renderMessages(currentMessagesArr);
+          const box = document.getElementById("chat-box");
+          setTimeout(() => { box.scrollTop = box.scrollHeight; }, 50);
+        }
+      } catch (e) {}
       document.getElementById("typing-indicator").style.display = "none";
       toggleChatSearch(false);
       clearComposeMode();
@@ -1845,6 +1889,7 @@
         { roomId: activeRoomId, viewerMobile: currentUser.mobile, isAdmin: false },
         (messages) => {
           currentMessagesArr = messages || [];
+          try { localStorage.setItem(`ns_cached_msgs_${activeRoomId}`, JSON.stringify(currentMessagesArr.slice(-150))); } catch (e) {}
           renderMessages(currentMessagesArr);
           if (currentMessagesArr.length > lastMessageCount) {
             const lastMsg = currentMessagesArr[currentMessagesArr.length - 1];
@@ -2265,6 +2310,238 @@
         client.mutation("messages:updatePresence", { roomId: activeRoomId, user: currentUser.name, isOnline: false });
       }
     });
+
+    // =========================================================================
+    // HYBRID OFFLINE ENGINE (1. OFFLINE QUEUE  2. SMS BRIDGE  3. BLUETOOTH CHAT)
+    // =========================================================================
+    const OFFLINE_QUEUE_KEY = "ns_offline_send_queue";
+    const BT_ROOM_ID = "bt_nearby_room";
+    let btMessages = [];
+
+    function isAppOnline() {
+      if (window.AndroidPush && typeof window.AndroidPush.isOnline === "function") {
+        return !!window.AndroidPush.isOnline();
+      }
+      return navigator.onLine;
+    }
+
+    function getOfflineQueue() {
+      try { return JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || "[]"); }
+      catch (e) { return []; }
+    }
+
+    function saveOfflineQueue(q) {
+      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(q));
+      updateOfflineStatusUI();
+    }
+
+    function updateOfflineStatusUI() {
+      const online = isAppOnline();
+      const q = getOfflineQueue();
+      const banner = document.getElementById("offline-banner");
+      const syncBtn = document.getElementById("sync-queue-btn");
+      if (banner) {
+        if (!online || q.length > 0) banner.classList.add("show");
+        else banner.classList.remove("show");
+      }
+      if (syncBtn) {
+        syncBtn.textContent = `Sync (${q.length})`;
+        syncBtn.style.display = q.length > 0 ? "inline-block" : "none";
+      }
+    }
+
+    window.flushOfflineQueue = async (manual = false) => {
+      updateOfflineStatusUI();
+      if (!isAppOnline()) {
+        if (manual) showToast("Still offline — messages stay safely queued.");
+        return;
+      }
+      const q = getOfflineQueue();
+      if (q.length === 0) {
+        if (manual) showToast("All messages are synced.");
+        return;
+      }
+
+      const remaining = [];
+      for (const item of q) {
+        try {
+          await client.mutation("messages:sendMessage", item.payload);
+        } catch (e) {
+          remaining.push(item);
+        }
+      }
+      saveOfflineQueue(remaining);
+      if (q.length > remaining.length) {
+        showToast(`${q.length - remaining.length} offline message(s) delivered!`);
+      }
+    };
+
+    window.handleOfflineSmsSend = () => {
+      const input = document.getElementById("message-input");
+      const text = input.value.trim();
+      if (!text) { showToast("Type a message first to send via Offline SMS."); return; }
+      if (!activeChatObj || !activeChatObj.otherMobile || activeChatObj.otherMobile === "ADMIN" || activeChatObj.otherMobile === "BT" || activeIsGroup) {
+        showToast("Offline SMS works in 1-to-1 mobile number chats.");
+        return;
+      }
+      if (!window.AndroidPush || typeof window.AndroidPush.sendOfflineSms !== "function") {
+        showToast("Offline SMS works inside the Next Signal Android app.");
+        return;
+      }
+
+      const res = window.AndroidPush.sendOfflineSms(activeChatObj.otherMobile, text);
+      if (res === "OK") {
+        input.value = "";
+        input.style.height = "auto";
+        updateActionIcon();
+        const box = document.getElementById("chat-box");
+        box.innerHTML += `
+          <div class="message msg-me">
+            <span class="msg-text">${formatMessageText(text)}</span>
+            <div class="msg-footer"><span class="timestamp">📶 SMS Sent • ${formatTime(Date.now())}</span></div>
+          </div>`;
+        box.scrollTop = box.scrollHeight;
+        showToast("Sent via Offline SMS!");
+      } else {
+        showToast(res || "SMS failed.");
+      }
+    };
+
+    window.onNativeSmsReceived = () => {
+      if (!window.AndroidPush || typeof window.AndroidPush.pollOfflineSms !== "function") return;
+      try {
+        const raw = window.AndroidPush.pollOfflineSms();
+        const items = JSON.parse(raw || "[]");
+        for (const it of items) {
+          showToast(`Offline SMS from ${it.sender}: ${it.text}`);
+          if (activeRoomId) {
+            const box = document.getElementById("chat-box");
+            box.innerHTML += `
+              <div class="message msg-other">
+                <span class="sender-name">${escapeHtml(it.sender)} (Offline SMS)</span>
+                <span class="msg-text">${formatMessageText(it.text)}</span>
+                <div class="msg-footer"><span class="timestamp">${formatTime(it.ts || Date.now())}</span></div>
+              </div>`;
+            box.scrollTop = box.scrollHeight;
+          }
+        }
+      } catch (e) {}
+    };
+
+    window.openBluetoothNearMe = () => {
+      if (!window.AndroidPush || typeof window.AndroidPush.btListDevices !== "function") {
+        showToast("Bluetooth Near-Me works inside the Next Signal Android app.");
+        return;
+      }
+      let devs = [];
+      try { devs = JSON.parse(window.AndroidPush.btListDevices() || "[]"); } catch (e) {}
+      if (devs.length > 0) {
+        const listText = devs.map((d, i) => `${i + 1}. ${d.name} (${d.address})`).join("\n");
+        const pick = prompt("Paired Bluetooth Devices:\n" + listText + "\n\nEnter device number to connect (or Cancel/0 to wait for incoming):");
+        const idx = parseInt(pick, 10) - 1;
+        if (idx >= 0 && idx < devs.length) {
+          window.AndroidPush.btConnect(devs[idx].address);
+          showToast(`Connecting to ${devs[idx].name}...`);
+        }
+      } else {
+        showToast("Bluetooth server listening for nearby Next Signal devices.");
+      }
+      openChatRoom({
+        roomId: BT_ROOM_ID,
+        displayName: "Bluetooth Near-Me",
+        isGroup: false,
+        otherMobile: "BT",
+        avatarUrl: null,
+        otherBio: "Direct offline Bluetooth chat (no internet, no SIM)."
+      });
+      const box = document.getElementById("chat-box");
+      box.innerHTML = `<div class="msg-system">🔵 Bluetooth Near-Me Mode Active — Pair devices in phone Bluetooth settings to chat without Internet or SIM.</div>` +
+        btMessages.map((m) => `
+          <div class="message ${m.mine ? 'msg-me' : 'msg-other'}">
+            ${!m.mine ? `<span class="sender-name">${escapeHtml(m.sender)} (BT)</span>` : ""}
+            <span class="msg-text">${formatMessageText(m.text)}</span>
+            <div class="msg-footer"><span class="timestamp">${formatTime(m.ts)}</span></div>
+          </div>
+        `).join("");
+    };
+
+    window.onNativeBtMessage = (sender, text) => {
+      btMessages.push({ sender, text, ts: Date.now(), mine: false });
+      if (activeRoomId === BT_ROOM_ID) {
+        const box = document.getElementById("chat-box");
+        box.innerHTML += `
+          <div class="message msg-other">
+            <span class="sender-name">${escapeHtml(sender)} (BT)</span>
+            <span class="msg-text">${formatMessageText(text)}</span>
+            <div class="msg-footer"><span class="timestamp">${formatTime(Date.now())}</span></div>
+          </div>`;
+        box.scrollTop = box.scrollHeight;
+      } else {
+        showToast(`BT ${sender}: ${text}`);
+      }
+    };
+
+    window.onNativeNetworkChange = (online) => {
+      updateOfflineStatusUI();
+      if (online) window.flushOfflineQueue(false);
+    };
+    window.addEventListener("online", () => { updateOfflineStatusUI(); window.flushOfflineQueue(false); });
+    window.addEventListener("offline", updateOfflineStatusUI);
+
+    const _origSendChatMessage = sendChatMessage;
+    sendChatMessage = async function () {
+      const input = document.getElementById("message-input");
+      const text = input.value.trim();
+      if (!text || !activeRoomId) return;
+
+      if (activeRoomId === BT_ROOM_ID) {
+        const ok = window.AndroidPush && typeof window.AndroidPush.btSend === "function" ? window.AndroidPush.btSend(text) : false;
+        btMessages.push({ sender: currentUser ? currentUser.name : "Me", text, ts: Date.now(), mine: true });
+        input.value = "";
+        input.style.height = "auto";
+        updateActionIcon();
+        const box = document.getElementById("chat-box");
+        box.innerHTML += `
+          <div class="message msg-me">
+            <span class="msg-text">${formatMessageText(text)}</span>
+            <div class="msg-footer"><span class="timestamp">${ok ? "🔵 BT Sent" : "⚠️ BT Not Connected"} • ${formatTime(Date.now())}</span></div>
+          </div>`;
+        box.scrollTop = box.scrollHeight;
+        return;
+      }
+
+      if (!isAppOnline() && !editingMsgId) {
+        const payload = {
+          roomId: activeRoomId,
+          text,
+          sender: currentUser.name,
+          senderMobile: currentUser.mobile,
+          replyTo: replyToObj || undefined,
+        };
+        const q = getOfflineQueue();
+        q.push({ payload, queuedAt: Date.now() });
+        saveOfflineQueue(q);
+        clearComposeMode();
+        input.value = "";
+        input.style.height = "auto";
+        updateActionIcon();
+        const box = document.getElementById("chat-box");
+        box.innerHTML += `
+          <div class="message msg-me">
+            <span class="msg-text">${formatMessageText(text)}</span>
+            <div class="msg-footer"><span class="timestamp">⏳ Queued (Offline) • ${formatTime(Date.now())}</span></div>
+          </div>`;
+        box.scrollTop = box.scrollHeight;
+        showToast("Saved in Offline Queue — will send automatically when online.");
+        return;
+      }
+
+      return _origSendChatMessage.apply(this, arguments);
+    };
+
+    updateOfflineStatusUI();
+    setTimeout(window.onNativeSmsReceived, 1200);
+    setTimeout(() => window.flushOfflineQueue(false), 2000);
 
     init();
   </script>
